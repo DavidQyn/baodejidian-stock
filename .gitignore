@@ -1,0 +1,11 @@
+node_modules/
+.wrangler/
+.dev.vars
+.env
+*.db
+*.sqlite*
+*.csv
+*.xlsx
+*.xls
+kucun-backup*
+*.log
