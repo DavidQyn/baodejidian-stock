@@ -23,7 +23,7 @@
 
 ## 数据
 - `GET /api/data?v=上次的v` → 没人改过就只回 `{same:true}`，否则 `{v, me:{id,name,role,otp}, today, kinds:{in:[],out:[]}, cats:[], items:[{id,code,name,spec,cat,unit,owner,loc,min,note,off,demo,qty}], demo, inToday, outToday, recent:[记录]}`
-- `GET /api/moves?item=&type=in|out|count|void&q=&from=&to=&before=` → `{rows:[记录], more}`，每次 100 条，`before` 传最后一条的 `id`。
+- `GET /api/moves?item=&type=in|out|count|void&q=&from=&to=&before=&all=` → `{rows:[记录], more, near}`，每次 100 条，`before` 传最后一条的 `id`。只搜文字时先看最近 3000 条，`near:true` 表示还有更早的没搜，传 `all=1` 全搜。
   记录 = `{id,doc,no,type,kind,date,party,ref,person,note,user,ts,item,qty,after,batch,code,name,spec,unit,void_no,voided_by}`
 - `GET /api/items.csv`、`GET /api/moves.csv`（条件同上）
 
