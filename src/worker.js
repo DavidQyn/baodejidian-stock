@@ -3,10 +3,14 @@
 import { Bad, db, has, isErr } from './lib.js';
 import * as auth from './auth.js';
 import * as stock from './stock.js';
+import * as crm from './crm.js';
+import * as orders from './orders.js';
+import * as papers from './papers.js';
+import * as notices from './notices.js';
 import { backupRoutes } from './backup.js';
 
-// 新模块加在这里。每个模块可以有 schema（建表）、tables（要备份的表）、routes（接口）
-const MODULES = [auth, stock];
+// 新模块加在这里。每个模块可以有 schema（建表）、tables（要备份的表）、routes（接口）、notices（通知）
+const MODULES = [auth, stock, crm, orders, papers, notices];
 
 const TABLES = MODULES.flatMap(m => m.tables || []);
 const ROUTES = Object.assign({}, ...MODULES.map(m => m.routes), backupRoutes(TABLES));
@@ -47,7 +51,7 @@ export default {
       if (r[0] !== null && !me) throw new Bad('请先登录', 401);
       if (r[0] && !has(me, r[0])) throw new Bad('您的账号没有这个权限', 403);
       const b = req.method === 'POST' ? await readBody(req, url, id === 'POST /api/restore' ? 30e6 : 2e6) : null;
-      const out = await r[1]({ req, env, url, d, b, me, ip, headers, by: { name: me?.name, ip } });
+      const out = await r[1]({ req, env, url, d, b, me, ip, headers, by: { name: me?.name, ip }, modules: MODULES });
       if (out instanceof Response) { for (const [k, v] of headers) if (!out.headers.has(k)) out.headers.set(k, v); return out; }
       return json(200, out);
     } catch (e) {
