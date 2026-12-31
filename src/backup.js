@@ -10,13 +10,13 @@ const enc = new TextEncoder(), dec = new TextDecoder();
 const cols = async (d, t) => (await d.all(`SELECT name FROM pragma_table_info('${t}')`)).map(r => r.name); // t 只来自代码里写死的表名
 // 免费版每次请求只有 10 毫秒计算时间，所以一次只给一段，页面一段一段要，自己拼起来
 // next 是“接着从哪里读”，加密后交给页面，页面只能原样交回来，看不懂也改不了
-async function dump({ d, env, raw, me, by, url }, tables) {
+async function dump({ d, env, raw, rev, me, by, url }, tables) {
   const mark = 'backup-next|' + me.id, give = url.searchParams.get('next'); let s, out = '';
   const part = async text => { out += (await sealBytes(env, `backup|${s.at}|${s.n++}`, enc.encode(text))).toBase64() + '\n'; }, save = async () => (await sealBytes(env, mark, enc.encode(JSON.stringify(s)))).toBase64();
   if (!give) {
     // 先记下每张表现在到哪一行。下载时别人还在记账，新加的就不进这份备份
     const { id, spare } = JSON.parse(raw), [top, meta] = await d.batch([d.q('SELECT ' + tables.map(t => `(SELECT max(id) FROM ${t}) "${t}"`)), d.q('SELECT k, v FROM meta WHERE k IN (SELECT value FROM json_each(?))', JSON.stringify(META)), audit(d, by, '下载备份')]);
-    s = { at: Date.now(), id, n: 0, max: top.results[0], t: 0, last: 0 }; out = JSON.stringify({ app: 'baodejidian-stock', version: 2, at: s.at, vault: { id, spare } }) + '\n';
+    s = { at: Date.now(), rev, n: 0, max: top.results[0], t: 0, last: 0 }; out = JSON.stringify({ app: 'baodejidian-stock', version: 2, at: s.at, vault: { id, spare } }) + '\n';
     await part(JSON.stringify({ meta: meta.results.map(r => [r.k, r.v]) })); return { part: out, next: await save() };
   }
   try { s = JSON.parse(dec.decode(await openBytes(env, mark, Uint8Array.fromBase64(give)))); } catch { throw new Bad('备份没有接上，请重新下载', 409); }
@@ -28,6 +28,8 @@ async function dump({ d, env, raw, me, by, url }, tables) {
     if (!r.n) continue;
     await part(`{"table":"${t}","cols":${JSON.stringify(c)},"rows":${r.s}}`); s.last = r.id; return { part: out, next: await save() };
   }
+  // 下载的这几秒里有人改过数据，前后几段就可能对不上，整份作废，让页面从头再来
+  if (s.rev !== rev) return { part: '', next: null, changed: true };
   await part(JSON.stringify({ end: true })); await d.run("INSERT INTO meta(k,v) VALUES('backup_at',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", String(s.at)); // 走到这里才算下载过，中途断了不算
   return { part: out, next: null };
 }
@@ -66,9 +68,9 @@ export const backupRoutes = tables => ({
   }, { sure: true }],
 });
 
-// 有真数据、又超过 7 天没下载备份，提醒管理员
+// 有真数据、又超过 7 天没下载备份，提醒管理员。编号是按时间增加的，只看最早那条，不用全读
 export async function notices(d, me) {
   if (!has(me, 'admin')) return []; const old = Date.now() - 7 * 864e5;
-  const r = await d.one("SELECT (SELECT v FROM meta WHERE k='backup_at') at, EXISTS(SELECT 1 FROM lines l JOIN items i ON i.id=l.item JOIN docs x ON x.id=l.doc WHERE i.demo=0 AND x.ts<?1) OR EXISTS(SELECT 1 FROM customers WHERE demo=0 AND ts<?1) OR EXISTS(SELECT 1 FROM orders WHERE demo=0 AND ts<?1) used", old); if (!r.used || Number(r.at) > old) return [];
+  const r = await d.one("SELECT (SELECT v FROM meta WHERE k='backup_at') at, (SELECT x.ts FROM lines l JOIN items i ON i.id=l.item JOIN docs x ON x.id=l.doc WHERE i.demo=0 ORDER BY l.id LIMIT 1)<?1 OR (SELECT ts FROM customers WHERE demo=0 ORDER BY id LIMIT 1)<?1 OR (SELECT ts FROM orders WHERE demo=0 ORDER BY id LIMIT 1)<?1 used", old); if (!r.used || Number(r.at) > old) return [];
   return [{ id: `backup-${r.at || 'never'}`, level: 'warning', title: r.at ? '超过 7 天没下载备份' : '还没下载过备份', text: '建议每周下载一份，存到自己的电脑上。', hash: '#backup' }];
 }

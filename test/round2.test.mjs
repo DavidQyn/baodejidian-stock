@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { PASS, boot, codeAt, key } from './helper.mjs';
+import { PASS, boot, codeAt, key, readBackup } from './helper.mjs';
 
 const { Client, dir, team } = await boot(), c = await team(), { admin, staff, sales } = c;
 const file = path.join(dir, readdirSync(dir, { recursive: true }).find(f => /D1DatabaseObject[\\/][0-9a-f]+\.sqlite$/.test(f)));
@@ -45,4 +45,14 @@ test('大金额不会让总览打不开；类型填错、物料刚被删，都�
 test('搜文字先看最近 3000 条，全搜要另外点', async () => {
   sql("INSERT INTO lines(id,doc,item,qty,after,batch) SELECT 5000,doc,item,1,1,'' FROM lines LIMIT 1"); const q = '/api/moves?q=' + encodeURIComponent('料');
   const a = await staff.ok(q), b = await staff.ok(q + '&all=1'); assert.equal(a.near, true); assert.equal(b.rows.length, a.rows.length + 1);
+});
+test('下载备份时有人改数据：这份作废，重新下载的是全的', async () => {
+  const o = await admin.ok('/api/backup'); await staff.ok('/api/item', { code: 'NEW', name: '新料', unit: '件' });
+  const at = sql("SELECT v FROM meta WHERE k='backup_at'")[0].v; let r = o; while (r.next) r = await admin.ok('/api/backup?next=' + encodeURIComponent(r.next));
+  assert.equal(r.changed, true); assert.equal(sql("SELECT v FROM meta WHERE k='backup_at'")[0].v, at);
+  assert.ok(readBackup(await admin.backup(), c.recovery).parts.find(p => p.table === 'items').rows.some(x => x.includes('NEW')));
+});
+test('停在动态码那一步：按账号算次数，一天记一条', async () => {
+  sql('DELETE FROM tries'); const pass = await staff.pass('老板', PASS), one = i => new Client().post('/api/login', { name: '老板', pass, as: 'admin' }, { 'CF-Connecting-IP': `10.0.0.${i}` });
+  for (let i = 0; i < 45; i++) await one(i); assert.equal((await one(99)).s, 429); assert.equal(sql("SELECT count(*) n FROM audit WHERE act='登录没完成'")[0].n, 1);
 });

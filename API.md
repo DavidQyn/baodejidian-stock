@@ -38,4 +38,4 @@
 - `GET /api/users` → `{users:[{id,name,role,off,otp}]}`；`POST /api/user {id?, name, role:'admin'|'staff'|'sales'|'viewer', pass?:新钥匙, off, otpReset?}`
 - `POST /api/cats {cats:[]}`；`POST /api/demo {}`；`POST /api/demo/clear {}`
 - `GET /api/audit?q=&before=` → `{rows:[{id,ts,user,ip,place,act,detail}], more}`，每次 100 条。
-- `GET /api/backup?next=` → `{part, next}`：一次一段，把 `next` 原样交回来拿下一段，`next` 为空就是齐了，按顺序拼起来就是备份文件（加密的，格式写在 `src/backup.js` 开头）；`POST /api/restore {backup:文件全文, recovery?}`：只能恢复到空库。备份来自别的系统时回 409 `{need:'recovery'}`，要带上那个系统的恢复码。
+- `GET /api/backup?next=` → `{part, next}`：一次一段，把 `next` 原样交回来拿下一段，`next` 为空就是齐了（同时有 `changed:true` 表示中途有人改过数据，这份作废，要从头再来），按顺序拼起来就是备份文件（加密的，格式写在 `src/backup.js` 开头）；`POST /api/restore {backup:文件全文, recovery?}`：只能恢复到空库。备份来自别的系统时回 409 `{need:'recovery'}`，要带上那个系统的恢复码。

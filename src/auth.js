@@ -131,7 +131,8 @@ export const schema = [['auth-1', [
 // 退出所有设备，常用设备的记号也收回
 const kick = (d, id) => [d.q('DELETE FROM sessions WHERE user=?', id), d.q('DELETE FROM devices WHERE user=?', id)];
 // 换了密码，“有人知道密码”的提醒就过去了
-const calm = (d, id) => d.q("DELETE FROM alerts WHERE kind IN ('code','door') AND user=?", id);
+// 动态码的次数也从头算
+const calm = async (d, id) => [d.q("DELETE FROM alerts WHERE kind IN ('code','door') AND user=?", id), d.q('DELETE FROM tries WHERE k IN (?,?)', await sha('o|' + id), await sha('od|' + id))];
 // 给这台设备留记号
 async function remember(c, id, mark) {
   const now = Date.now(), t = mark || b64u(rand(32)); c.headers.append('Set-Cookie', `${DEVICE}=${t}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${DEVICE_AGE / 1000}`);
@@ -153,7 +154,7 @@ export const routes = {
     const name = userName(b.name), { code, raw } = await makeVault(env), pass = await newPass(await openVault(env, raw), name, b.pass);
     try {
       const r = await d.batch([d.guard('NOT EXISTS(SELECT 1 FROM users)'), d.q("INSERT INTO meta(k,v) VALUES('vault',?)", raw), d.q("INSERT INTO users(name,norm,pass,salt,iter,role) VALUES(?,?,?,?,?,'admin')", name, norm(name), ...pass), audit(d, { ...by, name }, '建立第一个管理员')]);
-      await begin(c, { id: r[2].meta.last_row_id, role: 'admin' });
+      const id = r[2].meta.last_row_id; await begin(c, { id, role: 'admin' }); await d.batch(await remember(c, id));
     } catch (e) { if (isErr(e, 'guard_ok') || isErr(e, 'UNIQUE')) throw new Bad('已经有管理员了，请直接登录', 409); throw e; }
     return { recovery: code };
   }],
@@ -161,11 +162,11 @@ export const routes = {
   'POST /api/recover': [null, async c => {
     const { env, d, b, by, raw, keys, req } = c;
     if (!keys) {
-      const now = await rewrap(env, raw, b.recovery); await d.batch([d.q("UPDATE meta SET v=? WHERE k='vault' AND v=?", now, raw), audit(d, by, '用恢复码换主密钥'), alarm(d, 'rewrap', 0)]); return {};
+      const now = await rewrap(env, raw, b.recovery); await d.batch([d.q("UPDATE meta SET v=? WHERE k='vault' AND v=?", now, raw), d.q("DELETE FROM meta WHERE k='recovery_ok'"), audit(d, by, '用恢复码换主密钥'), alarm(d, 'rewrap', 0)]); return {};
     }
     await withCode(JSON.parse(raw), b.recovery);
     const u = await d.one("SELECT id, name FROM users WHERE norm=? AND role='admin' AND off=0", norm(b.name).slice(0, 60)); if (!u) throw new Bad('没有这个管理员账号，或者已经停用', 404, { field: 'name' });
-    await d.batch([d.q('UPDATE users SET pass=?, salt=?, iter=?, otp=NULL, otp_new=NULL, must=0 WHERE id=?', ...await newPass(keys, u.name, b.pass), u.id), ...kick(d, u.id), ...await remember(c, u.id, cookieOf(req, DEVICE)), calm(d, u.id), d.q("DELETE FROM meta WHERE k='recovery_ok'"), alarm(d, 'recover', u.id, u.name), audit(d, { ...by, name: u.name }, '用恢复码重设密码')]); return {};
+    await d.batch([d.q('UPDATE users SET pass=?, salt=?, iter=?, otp=NULL, otp_new=NULL, must=0 WHERE id=?', ...await newPass(keys, u.name, b.pass), u.id), ...kick(d, u.id), ...await remember(c, u.id, cookieOf(req, DEVICE)), ...await calm(d, u.id), d.q("DELETE FROM meta WHERE k='recovery_ok'"), alarm(d, 'recover', u.id, u.name), audit(d, { ...by, name: u.name }, '用恢复码重设密码')]); return {};
   }],
   'POST /api/recovery/new': ['admin', async c => {
     const { env, d, raw } = c, v = await recode(env, raw);
@@ -185,7 +186,9 @@ export const routes = {
     // 动态码也分设备算。没用过的设备另外有一天的上限
     const once = dev ? `o|${u.id}|${mark}` : 'o|' + u.id, daily = 'od|' + u.id;
     if (u.otp) {
-      if (b.otp == null || b.otp === '') { const [k] = await limit(d, [['q|' + net, 1e9]]); if (k <= 10) await clear(d, [], a.map(x => x[0])); throw new Bad('请填动态码', 401, { otp: true }); }
+      if (b.otp == null || b.otp === '') { const [k] = await limit(d, [['q|' + u.id, 1e9]]); if (k <= 10) await clear(d, [], a.map(x => x[0]));
+        if (!dev && (await alarm(d, 'half', u.id, u.name).run()).meta.changes) await audit(d, who, '登录没完成', '密码正确，没有填动态码').run(); // 一天记一条
+        throw new Bad('请填动态码', 401, { otp: true }); }
       const [m] = await limit(d, [[once, 10]], who); if (!dev) await limit(d, [[daily, 30]], who, DAY, '今天试动态码的次数太多了。请用以前登录过的设备，或者明天再试');
       if (!await useCode(env, d, u, b.otp)) { if (m === 1) await d.batch([audit(d, who, '登录失败', '密码正确，动态码不对'), ...(dev ? [] : [alarm(d, 'code', u.id, u.name)])]); throw new Bad('动态码不对，请等下一个再试', 401, { otp: true, field: 'otp' }); }
     }
@@ -201,7 +204,7 @@ export const routes = {
   'POST /api/logout': ['', async ({ req, d, headers }) => { await d.run('DELETE FROM sessions WHERE hash=?', await sha(tokenOf(req))); headers.append('Set-Cookie', setCookie('', 0)); return {}; }],
   'POST /api/password': ['', async c => {
     const { keys, d, b, me } = c; await checkMine(c, b.old, 'old'); const h = await newPass(keys, me.name, b.pass);
-    await d.batch([d.q('UPDATE users SET pass=?, salt=?, iter=?, must=0 WHERE id=?', ...h, me.id), d.q('DELETE FROM sessions WHERE user=?', me.id), calm(d, me.id), audit(d, c.by, '改密码')]);
+    await d.batch([d.q('UPDATE users SET pass=?, salt=?, iter=?, must=0 WHERE id=?', ...h, me.id), d.q('DELETE FROM sessions WHERE user=?', me.id), ...await calm(d, me.id), audit(d, c.by, '改密码')]);
     await begin(c, me); return {};
   }],
   'POST /api/otp/new': ['', async c => {
@@ -230,7 +233,7 @@ export const routes = {
     if (id === me.id && (b.pass || b.otpReset)) throw new Bad('自己的密码和动态码请到“我的账号”里改');
     const h = b.pass ? await newPass(keys, u.name, b.pass) : [], what = [role !== u.role && `权限 ${u.role} 改成 ${role}`, off !== u.off && (off ? '停用' : '启用'), b.pass && '重设密码', b.otpReset && '清除动态码'].filter(Boolean);
     if (!what.length) return {};
-    try { await d.batch([d.q(`UPDATE users SET role=?,off=?${b.pass ? ',pass=?,salt=?,iter=?,must=1' : ''}${b.otpReset ? ',otp=NULL,otp_new=NULL' : ''} WHERE id=?`, role, off, ...h, id), ...(id === me.id ? [] : b.pass || b.otpReset || off ? [...kick(d, id), ...(b.pass ? [calm(d, id)] : [])] : [d.q('DELETE FROM sessions WHERE user=?', id)]), d.guard("EXISTS(SELECT 1 FROM users WHERE role='admin' AND off=0)"), audit(d, c.by, '修改账号', `${u.name}：${what.join('，')}`)]); }
+    try { await d.batch([d.q(`UPDATE users SET role=?,off=?${b.pass ? ',pass=?,salt=?,iter=?,must=1' : ''}${b.otpReset ? ',otp=NULL,otp_new=NULL' : ''} WHERE id=?`, role, off, ...h, id), ...(id === me.id ? [] : b.pass || b.otpReset || off ? [...kick(d, id), ...(b.pass ? await calm(d, id) : [])] : [d.q('DELETE FROM sessions WHERE user=?', id)]), d.guard("EXISTS(SELECT 1 FROM users WHERE role='admin' AND off=0)"), audit(d, c.by, '修改账号', `${u.name}：${what.join('，')}`)]); }
     catch (e) { if (isErr(e, 'guard_ok')) throw new Bad('至少要留一个在用的管理员', 409); throw e; }
     return {};
   }, { sure: true }],

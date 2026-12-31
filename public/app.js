@@ -754,8 +754,12 @@ const ACT = {
   // 一段一段要，齐了才存成文件
   async backup(b) {
     busy(b, true, '正在准备'); try {
-      const got = []; let next = '';
-      do { const r = await call('/api/backup' + (next && '?next=' + encodeURIComponent(next))); got.push(r.part); next = r.next; $(`.${B}__text`, b).textContent = `已下载 ${got.length} 段`; } while (next);
+      let got, next, r;
+      for (let i = 0; ; i++) {
+        got = []; next = '';
+        do { r = await call('/api/backup' + (next && '?next=' + encodeURIComponent(next))); got.push(r.part); next = r.next; $(`.${B}__text`, b).textContent = `已下载 ${got.length} 段`; } while (next);
+        if (!r.changed) break; if (i === 2) throw new Error('一直有人在改数据，请在没人用的时候再下载。');
+      }
       saveBlob(new Blob(got), `库存备份-${D.today}.kucun`); toast('success', '备份已下载');
     } catch (e) { throw new Error(`备份没有下载完，没有存成文件。${e.message}`); } finally { if (b.isConnected) busy(b, false); }
   },
