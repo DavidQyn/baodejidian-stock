@@ -163,7 +163,7 @@ export const routes = {
     const { env, d, raw } = c, v = await recode(env, raw);
     await d.batch([d.guard("EXISTS(SELECT 1 FROM meta WHERE k='vault' AND v=?)", raw), d.q("UPDATE meta SET v=? WHERE k='vault'", v.raw), d.q("DELETE FROM meta WHERE k='recovery_ok'"), audit(d, c.by, '重新生成恢复码')]); return { recovery: v.code };
   }, { sure: true }],
-  'POST /api/recovery/ok': ['admin', async ({ d, by }) => { await d.batch([d.q("INSERT INTO meta(k,v) VALUES('recovery_ok','1') ON CONFLICT(k) DO NOTHING"), audit(d, by, '确认抄好了恢复码')]); return {}; }],
+  'POST /api/recovery/ok': ['', async ({ d, by, me }) => { if (!has(me, 'admin')) throw new Bad('您的账号没有这个权限', 403); await d.batch([d.q("INSERT INTO meta(k,v) VALUES('recovery_ok','1') ON CONFLICT(k) DO NOTHING"), audit(d, by, '确认抄好了恢复码')]); return {}; }],
   'POST /api/login': [null, async c => {
     const { env, keys, d, b, by, req, ip } = c, n = norm(b.name).slice(0, 60), key = passKey(b.pass), door = b.as === 'admin' ? 'admin' : 'staff', net = network(ip), mark = cookieOf(req, DEVICE), who = { ...by, name: text(b.name, '用户名', 60) };
     const u = await d.one('SELECT * FROM users WHERE norm=? AND off=0', n), dev = mark && u ? await d.one('SELECT exp FROM devices WHERE hash=? AND user=? AND exp>?', await sha(mark), u.id, Date.now()) : null;

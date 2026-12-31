@@ -393,7 +393,7 @@ const TABLE = {
       + (M.rows ? pager('moves', s, M.rows.length, true, M.more) : '');
   },
   audit() {
-    return table('安全记录', [{ t: '时间', c: a => stamp(a.ts) }, { t: '账号', c: a => esc(a.user) }, { t: '做了什么', c: a => esc(a.act) }, { t: '说明', c: a => esc(a.detail) }, { t: '网络地址', c: a => esc(a.place && a.place !== 'XX' ? `${a.ip}（${place(a.place)}）` : a.ip) }], audit && slice(audit, LIST.audit), { none: empty('还没有记录', '', '', { size: 'pf-m-sm' }) })
+    return table('安全记录', [{ t: '时间', c: a => stamp(a.ts) }, { t: '账号', c: a => esc(a.user) }, { t: '做了什么', c: a => esc(a.act) }, { t: '说明', c: a => esc(a.detail) }, { t: '网络地址', c: a => esc(a.place && a.place !== 'XX' ? `${a.ip}（${place(a.place)}）` : a.ip) }], audit && slice(audit, LIST.audit), { none: empty(auditQ ? '没有找到' : '还没有记录', '', '', { size: 'pf-m-sm' }) })
       + (audit ? pager('audit', LIST.audit, audit.length, true) + (auditMore ? btn('再看更早的', 'audit-more', { kind: 'link' }) : '') : '');
   },
 };
