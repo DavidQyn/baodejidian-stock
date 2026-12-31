@@ -4,7 +4,7 @@
 
 /* ---------- 状态 ---------- */
 let D = null;            // 后台给的数据，null 表示没登录
-let page = 'home';
+let page = 'home', subId = ''; // 地址 #orders/12 里，page 是 orders，subId 是 12
 const LIST = {           // 各个列表的筛选、排序、翻页
   items: { q: '', cat: '', st: '', sort: 'code', dir: 1, page: 1, per: 20 },
   count: { q: '', cat: '', sort: 'code', dir: 1, page: 1, per: 50 },
@@ -13,18 +13,21 @@ const LIST = {           // 各个列表的筛选、排序、翻页
 };
 const M = { rows: null, more: false };          // 已经读到的出入库记录
 const C = { vals: {}, err: {}, key: newKey(), sent: false }; // 盘点填的数：vals[物料] = {v 填的, book 填的时候账面是多少}
+const ON_LOGOUT = [];     // 各个模块退出时要清掉的东西
 let users = null, audit = null, pickedBackup = null;
 
 const TYPES = { in: '入库', out: '出库', count: '盘点', void: '冲销' };
 const COLOR = { in: 'green', out: 'blue', count: 'purple', void: 'orange' };
-const ROLES = { staff: '仓管', viewer: '只看', admin: '管理员' };
-const ROLE_OPTIONS = [['staff', '仓管：能入库、出库、盘点'], ['viewer', '只看：不能改任何东西'], ['admin', '管理员：什么都能做']];
+const ROLES = { staff: '仓管', sales: '业务', viewer: '只看', admin: '管理员' };
+const ROLE_OPTIONS = [['staff', '仓管：能入库、出库、盘点，能更新订单进度'], ['sales', '业务：管订单、客户、报价、合同，能看价格'], ['viewer', '只看：不能改任何东西'], ['admin', '管理员：什么都能做']];
 const PARTY = { 采购入库: '供应商', 客户来料: '客户', 成品发货: '客户', 退客户料: '客户' };
 const PAGES = [ // [地址, 名称, 至少要什么权限]
   ['仓库', [['home', '总览', 1], ['items', '库存', 1], ['moves', '出入库记录', 1], ['count', '盘点', 2]]],
+  // 模块在自己的文件里往这里加，例如 PAGES.splice(1, 0, ['订单', [['orders', '订单进度', 'order']]])
   ['设置', [['me', '我的账号', 1], ['users', '账号管理', 3], ['cats', '物料类别', 3], ['audit', '安全记录', 3], ['backup', '备份和恢复', 3]]],
 ];
-const can = n => ({ admin: 3, staff: 2, viewer: 1 })[D.me.role] >= n;
+// 数字是老写法：1 能看，2 能改库存，3 管理员；也可以直接写权限名，见 src/lib.js 的 CAPS
+const can = n => D.me.caps.includes({ 1: 'stock', 2: 'stock.w', 3: 'admin' }[n] || n);
 const item = id => D.items.find(i => i.id === Number(id));
 const low = i => !i.off && i.min > 0 && i.qty < i.min;
 const active = () => D.items.filter(i => !i.off);
@@ -148,7 +151,7 @@ function sessionGone() {
   }, { relogin: true, check: me.otp ? checkCode('otp') : null });
 }
 async function logout() {
-  await call('/api/logout', {}); D = null; $('#toasts').innerHTML = ''; C.vals = {}; C.err = {}; M.rows = users = audit = pickedBackup = null; location.hash = ''; start();
+  await call('/api/logout', {}); D = null; $('#toasts').innerHTML = ''; C.vals = {}; C.err = {}; M.rows = users = audit = pickedBackup = null; ON_LOGOUT.forEach(f => f()); location.hash = ''; start();
 }
 
 /* ---------- 页面外框 ---------- */
@@ -179,7 +182,7 @@ function draw() {
   if (!D) return;
   const door = (D.me.role === 'admin' ? '/admin' : '/') + location.hash; // 网址跟着身份走，退出后回到对的登录口
   if (location.pathname + location.hash !== door) history.replaceState(null, '', door);
-  if (!pageOf(page) || !can(pageOf(page)[2])) page = 'home';
+  if (!pageOf(page) || !can(pageOf(page)[2])) page = 'home', subId = '';
   if (!$('#main') || shell.who !== `${D.me.id}/${D.me.role}/${D.me.name}`) shell();
   for (const a of $$('[data-nav]')) { const on = a.dataset.nav === page; a.classList.toggle('pf-m-current', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }
   document.title = pageOf(page)[1] + ' · 宝德机电库存管理';
@@ -744,12 +747,12 @@ addEventListener('beforeunload', e => { if (layers.some(l => l.dirty && !l.relog
 
 /* ---------- 地址和自动刷新 ---------- */
 function route() {
-  const h = location.hash.slice(1), to = pageOf(h) ? h : 'home'; if (!D) { page = to; return; }
+  const [h, id = ''] = location.hash.slice(1).split('/'), to = pageOf(h) ? h : 'home'; if (!D) { page = to; subId = id; return; }
   if (layers.length) { // 弹窗开着时按了手机的返回键：没填东西就关掉，填过就留在这里先问
-    if (layers.some(l => l.dirty || l.busy)) { history.pushState(null, '', '#' + page); tryClose(); return; }
+    if (layers.some(l => l.dirty || l.busy)) { history.pushState(null, '', '#' + page + (subId ? '/' + subId : '')); tryClose(); return; }
     closeAll();
   }
-  if (to === page) return; page = to; if (to === 'moves') M.rows = null; if (to === 'users') users = null; if (to === 'audit') audit = null;
+  if (to === page && id === subId) return; page = to; subId = id; if (to === 'moves') M.rows = null; if (to === 'users') users = null; if (to === 'audit') audit = null;
   draw(); $('#main').scrollTop = 0; $('#main').focus({ preventScroll: true });
 }
 addEventListener('hashchange', route); addEventListener('popstate', () => { if (!D) start(); });
@@ -760,4 +763,3 @@ async function refresh() {
   try { const d = await call('/api/data'); if (!D || layers.length || popup || typing()) return; D = d; D.at = new Date(); if (page === 'moves' && LIST.moves.page === 1) loadMoves(); draw(); } catch { /* 下一轮再试 */ }
 }
 document.addEventListener('visibilitychange', refresh); setInterval(refresh, 60000);
-route(); start();

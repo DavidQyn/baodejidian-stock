@@ -55,7 +55,7 @@ const NOTICE = `/*!
     .replace(/@import[^;]+;/g, '').replace(/@font-face\s*{[^}]*}/g, ''); // 字体用 public/fonts 里的，在 app.css 里引
   // app.css 也用到一些变量，跟着一起扫，切开后只留 PatternFly 的部分
   const raw = pf + '\n.zz-keep{}\n' + fs.readFileSync(path.join(PUB, 'app.css'), 'utf8');
-  const content = ['index.html', 'theme.js', 'ui.js', 'app.js'].map(f => path.join(PUB, f));
+  const content = fs.readdirSync(PUB).filter(f => /\.(html|js)$/.test(f)).map(f => path.join(PUB, f));
   const [out] = await new PurgeCSS().purge({
     content, css: [{ raw }], variables: true, keyframes: true,
     safelist: { standard: ['zz-keep', 'pf-v6-theme-dark', ...KEEP] },
