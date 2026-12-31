@@ -9,13 +9,15 @@ import * as orders from './orders.js';
 import * as papers from './papers.js';
 import * as notices from './notices.js';
 import * as home from './home.js';
-import { backupRoutes } from './backup.js';
+import * as backup from './backup.js';
 
 // 新模块加在这里。每个模块可以有 schema（建表）、tables（要备份的表）、routes（接口）、notices（通知）
-const MODULES = [auth, stock, crm, orders, papers, notices, home];
+const MODULES = [auth, stock, crm, orders, papers, notices, home, { notices: backup.notices }];
 
 const TABLES = MODULES.flatMap(m => m.tables || []);
-const ROUTES = Object.assign({}, ...MODULES.map(m => m.routes), backupRoutes(TABLES));
+const ROUTES = Object.assign({}, ...MODULES.map(m => m.routes), backup.backupRoutes(TABLES));
+// 这些接口不改库存、订单这类大家共用的数据，做完不用让别的页面重新读
+const QUIET = new Set([...Object.keys(auth.routes), ...Object.keys(notices.routes), 'POST /api/drawing/part']);
 const SCHEMA = [['base-1', [`CREATE TABLE meta(k TEXT PRIMARY KEY, v TEXT NOT NULL)`, `CREATE TABLE guard(ok INTEGER CONSTRAINT guard_ok CHECK(ok=1))`]], ...MODULES.flatMap(m => m.schema || [])];
 
 /* ---------- 建表：第一次打开时自动建，以后只加不改 ---------- */
@@ -30,7 +32,7 @@ async function build(env) {
   } catch (e) { if (i > 2) throw e; await new Promise(r => setTimeout(r, 200)); } // 两个实例同时建表，后来的重新看一遍
 }
 
-const SAFE = { 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'same-origin', 'Strict-Transport-Security': 'max-age=31536000', 'X-Robots-Tag': 'noindex, nofollow', 'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'", 'Cross-Origin-Resource-Policy': 'same-origin' };
+const SAFE = { 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'same-origin', 'Strict-Transport-Security': 'max-age=31536000', 'X-Robots-Tag': 'noindex, nofollow', 'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'", 'Cross-Origin-Resource-Policy': 'same-origin', 'Cross-Origin-Opener-Policy': 'same-origin' };
 async function readBody(req, url, max) {
   if (!/^application\/json\b/i.test(req.headers.get('Content-Type') || '')) throw new Bad('请求格式不对', 415);
   if (req.headers.get('Origin') !== url.origin) throw new Bad('来源不对', 403); // 别的网站不能替用户提交
@@ -60,16 +62,18 @@ export default {
       const from = req.headers.get('CF-Connecting-IP') || '本机'; if (r[0] === null && env.GATE?.limit && !(await env.GATE.limit({ key: auth.network(from) })).success) throw new Bad('请求太多了，请过一分钟再试', 429);
       if (!auth.ready(env)) { if (status) return json(200, { ready: false, setup: false }); throw new Bad('部署还没完成，密钥没有设好', 503); }
       await (built ??= build(env).catch(e => { built = null; throw e; }));
-      const d = db(env), ip = from, got = await d.batch([d.q("SELECT v FROM meta WHERE k='vault'"), ...(r[0] === null ? [] : [await auth.whoQuery(req, d)])]);
+      const d = db(env), ip = from, got = await d.batch([d.q("SELECT k, v FROM meta WHERE k IN ('vault','rev')"), ...(r[0] === null ? [] : [await auth.whoQuery(req, d)])]);
       // 每次都看一眼根密钥有没有换。主密钥不对时，除了看状态和用恢复码，什么都不让做，免得写进以后打不开的内容
-      const raw = got[0].results[0]?.v, keys = raw ? await openVault(env, raw) : null, me = got[1] ? auth.whoOf(got[1].results[0]) : null;
+      const { vault: raw, rev = '0' } = Object.fromEntries(got[0].results.map(x => [x.k, x.v])), keys = raw ? await openVault(env, raw) : null, me = got[1] ? auth.whoOf(got[1].results[0]) : null;
       if (raw && !keys && !status && id !== 'POST /api/recover') throw new Bad('主密钥（PEPPER）和这个数据库对不上，为了保护数据，暂时什么都不能改。请改回原来的 PEPPER，或者用恢复码重新接上。', 503);
       if (!raw && !status && id !== 'POST /api/setup') throw new Bad(r[0] === null ? '还没有管理员，请先刷新页面' : '请先登录', r[0] === null ? 503 : 401);
       if (r[0] !== null && !me) throw new Bad('请先登录', 401);
       if (r[0] && !has(me, r[0])) throw new Bad('您的账号没有这个权限', 403);
       if (me) await auth.gate(req, d, me, r[0], r[2]);
       const b = req.method === 'POST' ? r[2]?.raw ? await readRaw(req, url, r[2].raw) : await readBody(req, url, r[0] === null ? 4096 : id === 'POST /api/restore' ? 30e6 : 2e6) : null;
-      const out = await r[1]({ req, env: { ...env, keys }, keys, raw, url, d, b, me, ip, headers, by: { name: me?.name, ip, place: req.cf?.country || '' }, modules: MODULES });
+      const out = await r[1]({ req, env: { ...env, keys }, keys, raw, rev, url, d, b, me, ip, headers, by: { name: me?.name, ip, place: req.cf?.country || '' }, modules: MODULES });
+      // 有人改了东西，版本号加一。页面定时刷新时先对版本号，没变就不用重新读
+      if (req.method === 'POST' && !QUIET.has(id)) await d.run("INSERT INTO meta(k,v) VALUES('rev','1') ON CONFLICT(k) DO UPDATE SET v=v+1");
       if (out instanceof Response) { for (const [k, v] of headers) if (!out.headers.has(k)) out.headers.set(k, v); return out; }
       return json(200, out);
     } catch (e) {

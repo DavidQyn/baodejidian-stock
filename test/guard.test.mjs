@@ -18,6 +18,10 @@ test('来源：IPv6 按前 64 位算，写法不同也算同一个', () => {
   assert.equal(network('2001:db8:1:2:3:4:5:6'), network('2001:0DB8:1:2::9')); assert.notEqual(network('2001:db8:1:2::1'), network('2001:db8:1:3::1'));
   assert.equal(network('::ffff:1.2.3.4'), '1.2.3.4'); assert.equal(network('1.2.3.4'), '1.2.3.4'); assert.equal(network('2001:db8::1'), '2001:db8:0:0::/64');
 });
+test('没人改过就不重读；搜很长的字、类型填错不会出错', async () => {
+  const { v } = await staff.ok('/api/data'); assert.deepEqual(await staff.ok('/api/data?v=' + v), { same: true }); await staff.ok('/api/item', { code: 'R-1', name: '料', unit: '件' }); assert.equal((await staff.ok('/api/data?v=' + v)).items.length, 1);
+  assert.equal((await staff.get('/api/moves?q=' + encodeURIComponent('很长的搜索内容'.repeat(10)))).s, 200); assert.equal((await staff.post('/api/doc', { key: key(), type: ['in'], kind: '采购入库', date: '2026-01-05', lines: [{ item: 1, qty: '1' }] })).s, 400);
+});
 test('一直乱试：锁住以后一行都不写；用过的设备照样能登录', async () => {
   const x = new Client(), first = sums(); let r; for (let i = 0; i < 40; i++) r = await from(x, '', '乱' + i); assert.equal(r.s, 429);
   const locked = sums(); assert.ok(locked.n - first.n <= 124, String(locked.n - first.n)); assert.equal(locked.a - first.a, 2); // 第一次输错、被锁，各记一次

@@ -22,6 +22,8 @@ export const schema = [['stock-1', [
     SELECT RAISE(ABORT, 'STOCK_SHORT') WHERE (SELECT qty FROM items WHERE id=NEW.item)+NEW.qty<0; END`,
   `CREATE TRIGGER lines_post AFTER INSERT ON lines BEGIN
     UPDATE items SET qty=qty+NEW.qty WHERE id=NEW.item; UPDATE lines SET after=(SELECT qty FROM items WHERE id=NEW.item) WHERE id=NEW.id; END`,
+]], ['stock-2', [
+  `CREATE INDEX items_low ON items(id) WHERE off=0 AND min>0 AND qty<min`, // 低库存通知只读真的不足的那几行
 ]]];
 // 备份时按这个顺序存，恢复时也按这个顺序写
 export const tables = ['items', 'docs', 'lines'];
@@ -90,11 +92,13 @@ async function* csvPages(d, heads, exprs, from, cond, args, idCol) {
 }
 
 export const routes = {
-  'GET /api/data': ['stock', async ({ d, me }) => {
-    const t = today(), cnt = `SELECT count(*) n FROM docs d WHERE d.type=? AND d.date=? AND NOT EXISTS(SELECT 1 FROM docs v WHERE v.void_of=d.id)`;
+  'GET /api/data': ['stock', async ({ d, me, url, rev }) => {
+    // v 和上次一样，说明谁都没改过，不用再读一遍
+    const t = today(), v = [rev, t, me.role, me.otp ? 1 : 0].join('.'); if (url.searchParams.get('v') === v) return { same: true };
+    const cnt = `SELECT count(*) n FROM docs d WHERE d.type=? AND d.date=? AND NOT EXISTS(SELECT 1 FROM docs v WHERE v.void_of=d.id)`;
     const [items, a, b, recent, c] = await d.batch([d.q('SELECT * FROM items ORDER BY code'), d.q(cnt, 'in', t), d.q(cnt, 'out', t), d.q(MOVES + ' ORDER BY l.id DESC LIMIT 8'), d.q("SELECT v FROM meta WHERE k='cats'")]);
     const rows = items.results.map(itemOut);
-    return { me: { id: me.id, name: me.name, role: me.role, otp: me.otp, caps: me.caps }, today: t, kinds: KINDS, cats: c.results[0] ? JSON.parse(c.results[0].v) : CATS, items: rows, demo: rows.some(i => i.demo), inToday: a.results[0].n, outToday: b.results[0].n, recent: recent.results.map(moveOut) };
+    return { v, me: { id: me.id, name: me.name, role: me.role, otp: me.otp, caps: me.caps }, today: t, kinds: KINDS, cats: c.results[0] ? JSON.parse(c.results[0].v) : CATS, items: rows, demo: rows.some(i => i.demo), inToday: a.results[0].n, outToday: b.results[0].n, recent: recent.results.map(moveOut) };
   }],
   'GET /api/moves': ['stock', async ({ d, url }) => {
     const [w, a] = where(url.searchParams), before = Number(url.searchParams.get('before')) || 0;
@@ -114,8 +118,9 @@ export const routes = {
     const r = await d.run('UPDATE items SET off=? WHERE id=? AND (?=0 OR qty=0)', b.off ? 1 : 0, intId(b.id), b.off ? 1 : 0);
     if (!r.meta.changes) throw new Bad('还有库存，不能停用。请先出库或盘点到 0。', 409); return {};
   }],
-  'POST /api/item/delete': ['stock.w', async ({ d, b }) => {
-    try { await d.run('DELETE FROM items WHERE id=?', intId(b.id)); } catch (e) { if (isErr(e, 'FOREIGN KEY')) throw new Bad('有记录的物料不能删，只能停用', 409); throw e; } return {};
+  'POST /api/item/delete': ['stock.w', async ({ d, b, by }) => {
+    const id = intId(b.id), i = await d.one('SELECT code, name FROM items WHERE id=?', id); if (!i) return {};
+    try { await d.batch([d.q('DELETE FROM items WHERE id=?', id), audit(d, by, '删除物料', `${i.code} ${i.name}`)]); } catch (e) { if (isErr(e, 'FOREIGN KEY')) throw new Bad('有记录的物料不能删，只能停用', 409); throw e; } return {};
   }],
   'POST /api/import': ['stock.w', async ({ d, b, me }) => {
     const key = keyOf(b.key), seen = new Set(), stop = (i, m) => new Bad(`第 ${i + 1} 行：${m}。一行都没有导入，改好后再试。`);
@@ -134,7 +139,7 @@ export const routes = {
   }],
   'POST /api/doc': ['stock.w', ({ d, b, me }) => again(async () => {
     const key = keyOf(b.key), old = await done(d, key); if (old) return old;
-    if (!Object.hasOwn(KINDS, String(b.type))) throw new Bad('单据类型不对'); if (!KINDS[b.type].includes(b.kind)) throw new Bad('请选择类型', 400, { field: 'kind' });
+    if (typeof b.type !== 'string' || !Object.hasOwn(KINDS, b.type)) throw new Bad('单据类型不对'); if (!KINDS[b.type].includes(b.kind)) throw new Bad('请选择类型', 400, { field: 'kind' });
     const s = b.type === 'in' ? 1 : -1, lines = list(b.lines, 200, '物料').map(l => ({ item: intId(l?.item, '物料'), qty: s * milli(l.qty, '数量'), batch: text(l.batch, '批次', 60) }));
     const x = { type: b.type, kind: b.kind, date: day(b.date), party: text(b.party, '单位名称', 60, false, 'party'), ref: text(b.ref, '单号', 60, false, 'ref'), person: text(b.person, '经手人', 30, false, 'person'), note: text(b.note, '备注', 300, false, 'note'), key };
     return commit(d, postStmts(d, x, lines, me), key, lines);

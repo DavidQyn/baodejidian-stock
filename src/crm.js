@@ -81,7 +81,7 @@ export const routes = {
     const rows = await d.all(`SELECT id, name, off${crm ? `, demo, (SELECT count(*) FROM enquiries e WHERE e.customer=c.id AND e.status IN ('new','quoting','quoted')) open, (SELECT min(next) FROM enquiries e WHERE e.customer=c.id AND e.next<>'' AND e.status IN ('new','quoting','quoted')) next` : ''} FROM customers c ${w} ORDER BY name LIMIT 5000`, ...a);
     return { rows: rows.map(r => (crm ? { ...r, off: !!r.off, demo: !!r.demo, next: r.next || '' } : { ...r, off: !!r.off })) };
   }],
-  'POST /api/customer': ['crm', async ({ d, env, b, me }) => {
+  'POST /api/customer': ['crm', async ({ d, env, b, me, by }) => {
     const name = text(b.name, '客户名称', 60, true, 'name'), plain = FIELDS.map(k => (k === 'note' ? para : text)(b[k], SECRET[k][0], SECRET[k][1], false, k)), x = FIELDS.map(k => k + '_x');
     let key; if (b.id == null) { key = b.key != null ? keyOf(b.key) : crypto.randomUUID(); const old = await d.one('SELECT id FROM customers WHERE key=?', key); if (old) return old; }
     else { key = (await d.one('SELECT key FROM customers WHERE id=?', intId(b.id)))?.key; if (!key) throw new Bad('这个客户已经被删了', 404); }
@@ -90,14 +90,16 @@ export const routes = {
       if (b.id == null) return { id: (await d.run(`INSERT INTO customers(name,${x},key,user,ts) VALUES(?,?,?,?,?,?,?,?,?)`, name, ...v, key, me.name, Date.now())).meta.last_row_id };
       const id = intId(b.id), rev = b.rev == null ? null : Number(b.rev), r = await d.run(`UPDATE customers SET name=?, ${x.map(k => k + '=?')}, rev=rev+1 WHERE id=? AND (? IS NULL OR rev=?)`, name, ...v, id, rev, rev);
       if (!r.meta.changes) throw await d.one('SELECT 1 x FROM customers WHERE id=?', id) ? new Bad('这个客户刚被别人改过，请关掉后重新打开再改', 409) : new Bad('这个客户已经被删了', 404);
-      return { id };
+      await audit(d, by, '修改客户', name).run(); return { id };
     } catch (e) {
       if (isErr(e, 'customers.key')) return d.one('SELECT id FROM customers WHERE key=?', key);
       if (isErr(e, 'customers.name')) throw new Bad('已经有这个客户了', 409, { field: 'name' }); throw e;
     }
   }],
   // 名单里要按联系人、电话找人时，一次读 100 个客户的
-  'GET /api/contacts': ['crm', async ({ d, env, url }) => {
+  'GET /api/contacts': ['crm', async ({ d, env, url, by }) => {
+    // 一次读全部联系方式，每人每天记一条
+    if (!Number(url.searchParams.get('after'))) await d.run("INSERT INTO audit(ts,user,ip,place,act,detail) SELECT ?1,?2,?3,?4,'读取全部客户联系方式','' WHERE NOT EXISTS(SELECT 1 FROM audit WHERE id>(SELECT max(id) FROM audit)-2000 AND user=?2 AND act='读取全部客户联系方式' AND ts>=?5)", Date.now(), by.name, by.ip, by.place, Date.parse(today() + 'T00:00:00+08:00'));
     const rows = await d.all('SELECT id, key, contact_x, phone_x FROM customers WHERE id>? ORDER BY id LIMIT 101', Number(url.searchParams.get('after')) || 0), some = rows.slice(0, 100);
     return { rows: await Promise.all(some.map(async c => ({ id: c.id, contact: await open(env, 'customers.contact', c.contact_x, c.key), phone: await open(env, 'customers.phone', c.phone_x, c.key) }))), more: rows.length > 100 };
   }],

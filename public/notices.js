@@ -32,7 +32,7 @@ function noteOpen(on) {
 }
 async function noteLoad() {
   if (!D) return; const n = ++NOTE.seq; let r;
-  try { r = await call('/api/notices', undefined, true); } catch { if (n === NOTE.seq && D) { NOTE.failed = true; noteDraw(); } return; }
+  try { r = await call('/api/notices', undefined, true, true); } catch { if (n === NOTE.seq && D) { NOTE.failed = true; noteDraw(); } return; }
   if (n !== NOTE.seq || !D) return;
   const ids = new Set(r.rows.map(x => x.id)); for (const id of NOTE.done) if (!ids.has(id)) NOTE.done.delete(id);
   NOTE.rows = r.rows.map(x => ({ ...x, read: x.read || NOTE.done.has(x.id) })); NOTE.failed = r.failed;
@@ -65,4 +65,4 @@ document.addEventListener('keydown', e => {
   else if (e.key === 'Escape' && !e.defaultPrevented && !layers.length && $('#notices.pf-m-expanded')) noteOpen(false);
 });
 ON_LOAD.push(noteLoad); ON_LOGOUT.push(() => { Object.assign(NOTE, { rows: null, failed: false, known: null, done: new Set(), shut: new Set() }); NOTE.seq++; });
-setInterval(() => { if (D && !document.hidden) noteLoad(); }, 60000);
+setInterval(() => { if (D && !document.hidden) noteLoad(); }, 300000);

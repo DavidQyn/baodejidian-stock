@@ -15,7 +15,7 @@ const M = { rows: null, more: false };          // 已经读到的出入库记�
 const C = { vals: {}, err: {}, key: newKey(), sent: false }; // 盘点填的数：vals[物料] = {v 填的, book 填的时候账面是多少}
 const ON_LOGOUT = [];     // 各个模块退出时要清掉的东西
 const ON_LOAD = [];       // 数据更新后要跟着做的事
-let users = null, audit = null, pickedBackup = null;
+let mine = null, users = null, audit = null, pickedBackup = null;
 
 const TYPES = { in: '入库', out: '出库', count: '盘点', void: '冲销' };
 const COLOR = { in: 'green', out: 'blue', count: 'purple', void: 'orange' };
@@ -41,21 +41,31 @@ const isAdminDoor = () => /^\/admin\/?$/.test(location.pathname);
 /* ---------- 和后台说话 ---------- */
 const NET = '连不上服务器，请检查网络后再点一次。填的内容还在，不会重复记。';
 // own：密码、动态码这类接口，401 可能只是填错，不当作登录过期
-async function call(url, body, own) {
+async function call(url, body, own, auto) {
   let r;
-  const o = { signal: AbortSignal.timeout(30000), headers: { Accept: 'application/json' } };
+  const o = { signal: AbortSignal.timeout(30000), headers: { Accept: 'application/json', ...(auto ? { 'X-Auto': '1' } : {}) } }; // auto：页面自己定时刷新的，不算有人在用
   if (body !== undefined) { o.method = 'POST'; o.headers['Content-Type'] = 'application/json'; o.body = JSON.stringify(body); }
   try { r = await fetch(url, o); } catch { throw Object.assign(new Error(NET), { net: true, unsure: true }); }
   const out = await r.json().catch(() => null);
   if (r.ok && out) return out;
+  if (out?.need === 'sure') { await askSure(); return call(url, body, own); }
   const e = Object.assign(new Error(out?.error || '服务器没有正常回应，请稍后再点一次。填的内容还在，不会重复记。'), { field: out?.field, item: out?.item, otp: out?.otp, need: out?.need, status: r.status, unsure: r.status >= 500 });
   if (r.status === 401 && D && !own) { e.message = '登录过期了，请重新登录后再点一次。'; sessionGone(); }
   throw e;
 }
 // 导出和备份：先读下来再存，出错时能说清楚原因
+// 要紧的事，先确认是本人。确认过 10 分钟内不再问；关掉就当不做了
+function askSure() {
+  return new Promise((done, stop) => {
+    const no = Object.assign(new Error('没有确认，所以没有做'), { status: 403 });
+    formModal('请确认是您本人', `<p>这件事比较要紧，先填一次密码。</p>${NOW_PASS('密码')}${D.me.otp ? field(...CODE_FIELD) : ''}`, '确认', async (v, f, L) => {
+      await call('/api/confirm', { pass: await own(v.old), ...(D.me.otp ? { code: num(v.code) } : {}) }, true).catch(e => { throw Object.assign(e, { field: e.field === 'pass' ? 'old' : e.field }); }); L.onclose = done; close(L);
+    }, { check: D.me.otp ? checkCode('code') : null, onclose: () => stop(no) });
+  });
+}
 async function download(url, fallback) {
   let r; try { r = await fetch(url); } catch { throw new Error('连不上服务器，请检查网络后再试。'); }
-  if (!r.ok) { const o = await r.json().catch(() => ({})); if (r.status === 401) sessionGone(); throw new Error(o.error || '没有下载成功，请稍后再试。'); }
+  if (!r.ok) { const o = await r.json().catch(() => ({})); if (o.need === 'sure') { await askSure(); return download(url, fallback); } if (r.status === 401) sessionGone(); throw new Error(o.error || '没有下载成功，请稍后再试。'); }
   const name = /filename\*=UTF-8''([^;]+)/i.exec(r.headers.get('content-disposition') || ''), a = document.createElement('a');
   a.href = URL.createObjectURL(await r.blob()); a.download = name ? decodeURIComponent(name[1]) : fallback;
   document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
@@ -80,17 +90,26 @@ async function freshKey(password) {
   const salt = Array.from(crypto.getRandomValues(new Uint8Array(16)), x => x.toString(16).padStart(2, '0')).join(''); return `${ITER}.${salt}.${await stretch(password, salt, ITER)}`;
 }
 const OTP_FIELD = ['otp', '动态码', { need: 1, help: '打开手机上的动态码 App，填现在显示的 6 位数字。', attrs: 'inputmode="numeric" autocomplete="one-time-code" maxlength="7"' }];
+const CODE_FIELD = ['code', ...OTP_FIELD.slice(1)];
 const checkCode = k => v => ({ [k]: !/^\d{6}$/.test(num(v[k])) && '要填 6 位数字' });
 
 /* ---------- 打开、登录 ---------- */
-async function load() { D = await call('/api/data'); D.at = new Date(); draw(); ON_LOAD.forEach(f => f()); }
+async function load(auto) { D = await call('/api/data', undefined, false, auto); D.at = new Date(); draw(); ON_LOAD.forEach(f => f()); }
 async function start() {
   closeAll(); $('#app').innerHTML = `<div class="pf-v6-l-bullseye">${spinner('xl')}</div>`;
-  try { await load(); return; } catch (e) { if (e.net) return offline(); }
+  try { await load(); return; } catch (e) { if (e.net) return offline(); if (e.need) return step(e.need); }
   try {
     const s = await call('/api/status');
     if (!s.ready) notReady(); else if (s.old) offline('这个数据库是早期试用版建的，和现在的版本对不上。请在 Cloudflare 上换一个新的数据库。'); else authPage(s.locked ? 'unlock' : s.setup ? 'setup' : 'login');
   } catch (e) { offline(e.net ? '' : e.message); }
+}
+// 登录了但还不能用：先换初始密码，管理员再开动态码
+async function step(need, hold) {
+  D = null; try {
+    hold ??= { name: (await call('/api/me')).name };
+    if (need === 'pass') return authPage('newpass', hold);
+    authPage(hold.key ? 'scan' : 'ask', hold.key ? { ...hold, ...await call('/api/otp/new', { pass: hold.key }) } : hold);
+  } catch (e) { offline(e.message); }
 }
 const fullPage = html => { document.title = '库存管理 · 宝德机电'; $('#app').innerHTML = `<div class="pf-v6-l-bullseye">${html}</div>`; };
 const offline = msg => fullPage(empty('打不开库存管理', esc(msg || '连不上服务器，请检查网络。'), btn('再试一次', 'reload', { kind: 'primary' }), { kind: 'warning', icon: 'warning' }));
@@ -122,6 +141,9 @@ function authPage(mode, hold) {
     otp: ['填动态码', `${hold?.name || ''}开了动态码，还差这一步。`],
     code: ['抄下恢复码', '账号建好了。请把恢复码抄在纸上，或者存进密码管理器。它只显示这一次。'],
     recover: ['用恢复码重设', '管理员忘了密码、丢了手机时用。员工忘了密码，请找管理员。'],
+    newpass: ['换掉初始密码', `${hold?.name || ''}，现在的密码是管理员设的，请换成只有您知道的。`],
+    ask: ['开启动态码', '管理员什么都能改，所以必须开动态码。先填一次密码。'],
+    scan: ['开启动态码', '管理员必须开。请在手机上装一个动态码 App，比如 Microsoft Authenticator。'],
     unlock: ['主密钥对不上', '这个数据库是用另一把主密钥（PEPPER）建的。为了保护数据，现在什么都不能改。'],
   }[mode];
   const body = {
@@ -132,10 +154,13 @@ function authPage(mode, hold) {
     otp: () => field(OTP_FIELD[0], OTP_FIELD[1], { ...OTP_FIELD[2], attrs: OTP_FIELD[2].attrs + ' autofocus' }),
     code: () => codeFields(hold.code),
     recover: () => field('name', '管理员用户名', { need: 1, attrs: 'autocomplete="username" maxlength="20" autocapitalize="off" spellcheck="false" autofocus' }) + RECOVERY_FIELD('建管理员时抄下的那 6 组字符。') + newPassFields('新密码'),
+    newpass: () => (hold.key ? '' : NOW_PASS('现在的密码')) + newPassFields('新密码', hold.name),
+    ask: () => NOW_PASS('密码'),
+    scan: () => otpSteps(hold),
     unlock: () => `<div class="pf-v6-c-form__group"><p>如果 PEPPER 是不小心改的，在 Cloudflare 上改回原来的就好，不用填下面这个。原来的找不到了，再用恢复码。</p></div>` + RECOVERY_FIELD('填对后，数据会改用现在的 PEPPER，账号和密码都不变。'),
   }[mode]();
   const band = { login: admin ? ['不是管理员？<a href="/">去员工登录</a>', btn('忘了密码，用恢复码', 'auth-recover', { kind: 'link inline' })] : ['您是管理员？<a href="/admin">去管理员登录</a>'], recover: [btn('回到登录', 'auth-back', { kind: 'link inline' })] }[mode];
-  loginShell(title, desc, `<form class="pf-v6-c-form" novalidate data-auth="${mode}"><div class="pf-v6-c-form__helper-text" data-err aria-live="polite" hidden></div>${body}<div class="pf-v6-c-form__group pf-m-action">${btn({ setup: '建好账号', code: '抄好了，进入', recover: '重设密码', unlock: '用恢复码接上' }[mode] || '登录', '', { kind: 'primary block', submit: 1 })}</div>${mode === 'otp' ? `<div class="pf-v6-c-form__group">${btn('换个账号', 'auth-back', { kind: 'link block' })}</div>` : ''}</form>`, band,
+  loginShell(title, desc, `<form class="pf-v6-c-form" novalidate data-auth="${mode}"><div class="pf-v6-c-form__helper-text" data-err aria-live="polite" hidden></div>${body}<div class="pf-v6-c-form__group pf-m-action">${btn({ setup: '建好账号', code: '抄好了，进入', recover: '重设密码', unlock: '用恢复码接上', newpass: '换好了，进入', ask: '下一步', scan: '确认开启' }[mode] || '登录', '', { kind: 'primary block', submit: 1 })}</div>${mode === 'otp' ? `<div class="pf-v6-c-form__group">${btn('换个账号', 'auth-back', { kind: 'link block' })}</div>` : ['newpass', 'ask', 'scan'].includes(mode) ? `<div class="pf-v6-c-form__group">${btn('退出登录', 'logout', { kind: 'link block' })}</div>` : ''}</form>`, band,
     { setup: '密码只在您的浏览器里加密，不会原样发给服务器。请记牢，别人看不到。', code: '主密钥丢了、换系统恢复备份、管理员忘了密码，都要用它。不要拍照发给别人。', login: '查库存、记出入库、跟订单，都在这里。忘了密码，请找管理员重设。' }[mode] || '');
   authPage.hold = hold;
   ($('[autofocus]') || $('form input:not([readonly])'))?.focus();
@@ -152,21 +177,24 @@ function authError(msg, name) {
 let authBusy = false;
 async function authSubmit(f) {
   const mode = f.dataset.auth, v = Object.fromEntries(new FormData(f)), b = $('[type=submit]', f);
-  if (authBusy || !validate(f, { login: () => ({}), setup: checkNewPass(), otp: checkCode('otp'), code: checkLast(authPage.hold?.code || ''), recover: checkNewPass(), unlock: () => ({}) }[mode])) return;
-  $('[data-err]', f).hidden = true; authBusy = true; busy(b, true, { otp: '正在登录', code: '正在打开', unlock: '正在核对' }[mode] || '正在加密');
-  const as = isAdminDoor() ? 'admin' : 'staff', hold = authPage.hold;
+  if (authBusy || !validate(f, { login: () => ({}), setup: checkNewPass(), otp: checkCode('otp'), code: checkLast(authPage.hold?.code || ''), recover: checkNewPass(), unlock: () => ({}), newpass: checkNewPass(authPage.hold?.name), ask: () => ({}), scan: checkCode('code') }[mode])) return;
+  $('[data-err]', f).hidden = true; authBusy = true; busy(b, true, { otp: '正在登录', code: '正在打开', unlock: '正在核对', scan: '正在核对', ask: '正在核对' }[mode] || '正在加密');
+  const as = isAdminDoor() ? 'admin' : 'staff', hold = authPage.hold; let me = hold?.key ? { name: hold.name, key: hold.key } : null; // 刚登录的，后面几步不用再填一次密码
   try {
-    if (mode === 'setup') return authPage('code', { code: (await call('/api/setup', { code: v.code.trim(), name: v.name.trim(), pass: await freshKey(v.pass) })).recovery });
+    if (mode === 'setup') { const pass = await freshKey(v.pass), { recovery } = await call('/api/setup', { code: v.code.trim(), name: v.name.trim(), pass }); return authPage('code', { code: recovery, name: v.name.trim(), key: pass.split('.')[2] }); }
     if (mode === 'unlock') { await call('/api/recover', { recovery: v.recovery }); toast('success', '接上了，请登录'); return authPage('login'); }
     if (mode === 'recover') { await call('/api/recover', { name: v.name.trim(), recovery: v.recovery, pass: await freshKey(v.pass) }); toast('success', '密码重设好了，请登录'); return authPage('login', { name: v.name.trim() }); }
     if (mode === 'code') await call('/api/recovery/ok', {});
+    else if (mode === 'ask') { me = { name: hold.name, key: await deriveKey(hold.name, v.old) }; return await step('otp', me); }
+    else if (mode === 'scan') await call('/api/otp/on', { code: num(v.code) });
+    else if (mode === 'newpass') { const pass = await freshKey(v.pass); await call('/api/password', { old: hold.key || await deriveKey(hold.name, v.old), pass }); me = { name: hold.name, key: pass.split('.')[2] }; }
     else if (mode === 'otp') await call('/api/login', { name: hold.name, pass: hold.key, as, otp: num(v.otp) });
     else {
       const name = v.name.trim(), key = await deriveKey(name, v.pass);
-      try { await call('/api/login', { name, pass: key, as }); } catch (e) { if (e.otp) return authPage('otp', { name, key }); throw e; }
+      me = { name, key }; try { await call('/api/login', { name, pass: key, as }); } catch (e) { if (e.otp) return authPage('otp', { name, key }); throw e; }
     }
-    authPage.hold = null; await load();
-  } catch (e) { if (f.isConnected) authError(e.message, e.field || (mode === 'otp' && e.otp ? 'otp' : '')); }
+    authPage.hold = null; try { await load(); } catch (e) { if (!e.need) throw e; await step(e.need, me); }
+  } catch (e) { if (f.isConnected) authError(e.message, (e.field === 'pass' && mode === 'ask' ? 'old' : e.field) || (mode === 'otp' && e.otp ? 'otp' : '')); }
   finally { authBusy = false; if (b.isConnected) busy(b, false); }
 }
 // 登录过期：手上没有没存的东西就回登录页；有的话就地重新登录，填的内容不丢
@@ -181,7 +209,7 @@ function sessionGone() {
   }, { relogin: true, check: me.otp ? checkCode('otp') : null });
 }
 async function logout() {
-  await call('/api/logout', {}); D = null; $('#toasts').innerHTML = ''; C.vals = {}; C.err = {}; M.rows = users = audit = pickedBackup = null; ON_LOGOUT.forEach(f => f()); location.hash = ''; start();
+  await call('/api/logout', {}); D = mine = null; $('#toasts').innerHTML = ''; C.vals = {}; C.err = {}; M.rows = users = audit = pickedBackup = null; ON_LOGOUT.forEach(f => f()); location.hash = ''; start();
 }
 
 /* ---------- 页面外框 ---------- */
@@ -316,9 +344,10 @@ const VIEW = {
   },
   me() {
     const on = D.me.otp;
-    return head(`${esc(D.me.name)}，${ROLES[D.me.role]}`, '') + (D.me.role === 'admin' && !on ? section(alertBox('warning', '建议开启动态码', '管理员什么都能改。开了动态码，别人就算知道密码也登录不了。')) : '') + section(grid([
+    if (!mine) queueMicrotask(loadMine);
+    return head(`${esc(D.me.name)}，${ROLES[D.me.role]}${mine?.last ? `。上次登录：${stamp(mine.last.ts)}，${esc(mine.last.at)}。不是您的话，请马上改密码` : ''}`, '') + (D.me.role === 'sales' && !on ? section(alertBox('warning', '建议开启动态码', '您能看到客户和价格。开了动态码，别人就算知道密码也登录不了。')) : '') + section(grid([
       card('密码', '<p>改密码后，其他手机和电脑上会自动退出。</p>', btn('改密码', 'pass')),
-      card('动态码', stack(on ? status('已开启', 'success') : label('没有开启'), '开启后，登录时除了密码，还要填手机上显示的 6 位数字。'), on ? btn('关闭动态码', 'otp-off') : btn('开启动态码', 'otp-on')),
+      card('动态码', stack(on ? status('已开启', 'success') : label('没有开启'), '开启后，登录时除了密码，还要填手机上显示的 6 位数字。'), on ? btn('换手机', 'otp-on') + (D.me.role === 'admin' ? '' : ' ' + btn('关闭动态码', 'otp-off', { kind: 'link' })) : btn('开启动态码', 'otp-on')),
       ...(D.me.role === 'admin' ? [card('恢复码', '<p>主密钥丢了、换系统恢复备份、管理员忘了密码时用。原来的找不到了，就重新生成一个，旧的会作废。</p>', btn('重新生成', 'recovery-new'))] : []),
     ]));
   },
@@ -338,7 +367,7 @@ const VIEW = {
   },
   audit() {
     if (!audit) queueMicrotask(loadAudit);
-    return head('登录、改密码、改账号这些事，最近 200 条。', '') + section(`<div id="list">${TABLE.audit()}</div>`);
+    return head('登录、改密码、改账号、下载备份这些事都记在这里。', '') + section(`${toolbar('audit', { mod: 'pf-m-no-padding', find: '搜账号、事情、说明、网络地址', q: auditQ })}<div id="list">${TABLE.audit()}</div>`);
   },
   backup() {
     const full = D.items.length;
@@ -364,8 +393,8 @@ const TABLE = {
       + (M.rows ? pager('moves', s, M.rows.length, true, M.more) : '');
   },
   audit() {
-    return table('安全记录', [{ t: '时间', c: a => stamp(a.ts) }, { t: '账号', c: a => esc(a.user) }, { t: '做了什么', c: a => esc(a.act) }, { t: '说明', c: a => esc(a.detail) }, { t: '网络地址', c: a => esc(a.ip) }], audit && slice(audit, LIST.audit), { none: empty('还没有记录', '', '', { size: 'pf-m-sm' }) })
-      + (audit ? pager('audit', LIST.audit, audit.length, true) : '');
+    return table('安全记录', [{ t: '时间', c: a => stamp(a.ts) }, { t: '账号', c: a => esc(a.user) }, { t: '做了什么', c: a => esc(a.act) }, { t: '说明', c: a => esc(a.detail) }, { t: '网络地址', c: a => esc(a.place && a.place !== 'XX' ? `${a.ip}（${place(a.place)}）` : a.ip) }], audit && slice(audit, LIST.audit), { none: empty('还没有记录', '', '', { size: 'pf-m-sm' }) })
+      + (audit ? pager('audit', LIST.audit, audit.length, true) + (auditMore ? btn('再看更早的', 'audit-more', { kind: 'link' }) : '') : '');
   },
 };
 
@@ -381,8 +410,15 @@ async function loadMoves(more) {
   } catch (e) { if (D && n === seq) { M.rows ??= []; toast('danger', e.message); if (page === 'moves') redraw('moves'); } }
 }
 const fetchInto = (url, set, name) => async () => { try { set(await call(url)); if (page === name && D) draw(); } catch (e) { if (D) { set({ users: [], rows: [] }); toast('danger', e.message); if (page === name) draw(); } } };
+const loadMine = fetchInto('/api/me', r => { mine = r.id ? r : {}; }, 'me');
 const loadUsers = fetchInto('/api/users', r => { users = r.users; }, 'users');
-const loadAudit = fetchInto('/api/audit', r => { audit = r.rows; }, 'audit');
+let auditQ = '', auditMore = false;
+const place = c => { try { return new Intl.DisplayNames('zh-CN', { type: 'region' }).of(c); } catch { return c; } };
+async function loadAudit(more) {
+  const q = auditQ, had = more === true ? audit : [];
+  try { const r = await call(`/api/audit?q=${encodeURIComponent(q)}${had.length ? '&before=' + had.at(-1).id : ''}`); if (q !== auditQ || !D) return; audit = [...had, ...r.rows]; auditMore = r.more; } catch (e) { if (!D) return; audit ??= []; toast('danger', e.message); }
+  const box = page === 'audit' && $('#list'); if (box) box.innerHTML = TABLE.audit(); // 只换表格，搜索框里的光标不丢
+}
 
 /* ---------- 物料 ---------- */
 const DONE = (L, text) => { L.dirty = false; close(L); if (text) toast('success', text); };
@@ -599,31 +635,37 @@ function passForm() {
     await call('/api/password', { old, pass }, true); DONE(L, '密码改好了，其他设备要重新登录');
   }, { check: v => ({ ...checkNewPass(D.me.name)(v), ...(v.pass && v.pass === v.old ? { pass: '新密码不能和现在的一样' } : {}) }) });
 }
+const CODE_IF = () => (D.me.otp ? field('code', '现在的动态码', { ...OTP_FIELD[2] }) : ''), checkIf = () => (D.me.otp ? checkCode('code') : null);
+const passErr = e => { throw Object.assign(e, { field: e.field === 'pass' ? 'old' : e.field }); };
 function otpStart() {
-  formModal('开启动态码', `<p>先确认是您本人，再用手机扫码。手机上要有动态码 App，比如 Microsoft Authenticator。</p>${NOW_PASS('现在的密码')}`, '下一步', async (v, f, L) => {
-    const r = await call('/api/otp/new', { pass: await own(v.old) }, true); DONE(L); otpScan(r);
-  });
+  const on = D.me.otp;
+  formModal(on ? '换一部手机' : '开启动态码', `<p>先确认是您本人，再用${on ? '新' : ''}手机扫码。手机上要有动态码 App，比如 Microsoft Authenticator。${on ? '旧手机丢了的，员工请找管理员清除，管理员请退出后用恢复码重设。' : ''}</p>${NOW_PASS('现在的密码')}${CODE_IF()}`, '下一步', async (v, f, L) => {
+    const r = await call('/api/otp/new', { pass: await own(v.old), code: num(v.code || '') }, true).catch(passErr); DONE(L); otpScan(r);
+  }, { check: checkIf() });
 }
-function otpScan({ secret, uri }) {
-  const here = /^otpauth:\/\//.test(uri), key = secret.replace(/(.{4})(?=.)/g, '$1 ');
-  formModal('用手机扫码', `<ol class="pf-v6-c-list" role="list"><li>打开手机上的动态码 App，扫下面的码。</li><li>扫好后，把 App 显示的 6 位数字填在最下面。</li></ol>${here ? `<div class="pf-v6-c-form__group">${qrSvg(uri, '动态码的二维码')}</div>` : ''}
-    ${copyRow(key, '扫不了？手动填这串密钥', here ? `正在用手机看这一页？<a href="${esc(uri)}">直接加到 App 里</a>` : '')}${field('code', '6 位数字', { ...OTP_FIELD[2], help: '', attrs: OTP_FIELD[2].attrs + ' autofocus' })}`, '确认开启', async (v, f, L) => {
+function otpSteps({ secret, uri }) {
+  const here = /^otpauth:\/\//.test(uri);
+  return `<ol class="pf-v6-c-list" role="list"><li>打开手机上的动态码 App，扫下面的码。</li><li>扫好后，把 App 显示的 6 位数字填在最下面。</li></ol>${here ? `<div class="pf-v6-c-form__group">${qrSvg(uri, '动态码的二维码')}</div>` : ''}
+    ${copyRow(secret.replace(/(.{4})(?=.)/g, '$1 '), '扫不了？手动填这串密钥', here ? `正在用手机看这一页？<a href="${esc(uri)}">直接加到 App 里</a>` : '')}${field('code', '6 位数字', { ...OTP_FIELD[2], help: '', attrs: OTP_FIELD[2].attrs + ' autofocus' })}`;
+}
+function otpScan(r) {
+  formModal('用手机扫码', otpSteps(r), '确认开启', async (v, f, L) => {
     await call('/api/otp/on', { code: num(v.code) }, true).catch(e => { throw Object.assign(e, { field: e.field || 'code' }); });
     DONE(L, '动态码开好了，下次登录要用'); await load();
   }, { check: checkCode('code') }).dirty = true;
 }
 function recoveryNew() {
-  formModal('重新生成恢复码？', `<p>生成后，旧的恢复码就不能用了。以前下载的备份，恢复到新系统时还是要用当时的恢复码。</p>${NOW_PASS('现在的密码')}`, '重新生成', async (v, f, L) => {
-    const { recovery } = await call('/api/recovery/new', { pass: await own(v.old) }, true); DONE(L);
+  formModal('重新生成恢复码？', `<p>生成后，旧的恢复码就不能用了。以前下载的备份，恢复到新系统时还是要用当时的恢复码。</p>`, '重新生成', async (v, f, L) => {
+    const { recovery } = await call('/api/recovery/new', {}); DONE(L);
     formModal('抄下新的恢复码', `<p>请抄在纸上，或者存进密码管理器。它只显示这一次。</p>${codeFields(recovery)}`, '抄好了', async (w, g, M2) => { await call('/api/recovery/ok', {}); DONE(M2, '恢复码换好了'); noteLoad(); }, { check: checkLast(recovery) }).dirty = true;
   }, { kind: 'warning' });
 }
 function otpOff() {
-  formModal('关闭动态码？', `<p>关掉后，只用密码就能登录，没那么安全。</p>${NOW_PASS('现在的密码')}`, '关闭动态码', async (v, f, L) => { await call('/api/otp/off', { pass: await own(v.old) }, true); DONE(L, '动态码关掉了'); await load(); }, { kind: 'warning', okKind: 'danger' });
+  formModal('关闭动态码？', `<p>关掉后，只用密码就能登录，没那么安全。</p>${NOW_PASS('现在的密码')}${CODE_IF()}`, '关闭动态码', async (v, f, L) => { await call('/api/otp/off', { pass: await own(v.old), code: num(v.code || '') }, true).catch(passErr); DONE(L, '动态码关掉了'); await load(); }, { kind: 'warning', okKind: 'danger', check: checkIf() });
 }
 const saveUser = async (u, more) => { await call('/api/user', { id: u.id, name: u.name, role: u.role, off: u.off, ...more }); users = null; await load(); };
 function userNew() {
-  formModal('新增账号', field('name', '用户名', { need: 1, attrs: 'maxlength="20" autocomplete="off" autocapitalize="off" spellcheck="false"', help: '建好后不能改。' }) + field('role', '权限', { options: ROLE_OPTIONS, value: 'staff' }) + newPassFields('初始密码'), '建好', async (v, f, L) => {
+  formModal('新增账号', field('name', '用户名', { need: 1, attrs: 'maxlength="20" autocomplete="off" autocapitalize="off" spellcheck="false"', help: '建好后不能改。' }) + field('role', '权限', { options: ROLE_OPTIONS, value: 'staff' }) + newPassFields('初始密码') + '<p>本人第一次登录时，会要求换成自己的密码。</p>', '建好', async (v, f, L) => {
     await call('/api/user', { name: v.name.trim(), role: v.role, off: false, pass: await freshKey(v.pass) }); users = null;
     DONE(L, `建好了。请让${v.name.trim()}打开 ${location.origin}${v.role === 'admin' ? '/admin' : '/'} 登录`); await load();
   }, { check: checkNewPass() });
@@ -700,7 +742,7 @@ const ACT = {
   'wiz-item'() { const L = top1(); itemForm(null, id => { L.W.first.push(id); drawWizard(L); }); },
   'wiz-save': () => wizSave(top1()),
   // 设置
-  pass: passForm, 'otp-on': otpStart, 'otp-off': otpOff, 'recovery-new': recoveryNew, 'user-new': userNew, user: b => userEdit(user(b)), 'user-pass': b => userPass(user(b)),
+  pass: passForm, 'otp-on': otpStart, 'otp-off': otpOff, 'recovery-new': recoveryNew, 'audit-more': () => loadAudit(true), 'user-new': userNew, user: b => userEdit(user(b)), 'user-pass': b => userPass(user(b)),
   'user-otp'(b) { const u = user(b); confirmBox(`清除${u.name}的动态码？`, '换手机、丢手机时用。清除后只用密码就能登录，请提醒本人重新开启。', '清除', async () => { await saveUser(u, { otpReset: true }); toast('success', '动态码已清除'); }, 'danger'); },
   'cat-new': () => formModal('新增类别', field('cat', '类别名称', { need: 1, attrs: 'maxlength="20" autocomplete="off"' }), '新增', async (v, f, L) => {
     await call('/api/cats', { cats: [...D.cats, v.cat.trim()] }).catch(e => { throw Object.assign(e, { field: 'cat' }); }); await load(); DONE(L, '已新增');
@@ -753,7 +795,8 @@ const findUi = el => { $('.pf-v6-c-text-input-group__utilities', el.closest('.pf
 function find(el) {
   const list = el.dataset.find; findUi(el);
   if (list === 'pick') { const W = top1().W; W.q = el.value; $('#pick').innerHTML = pickList(W); return; }
-  LIST[list].q = el.value; clearTimeout(timer); if (list === 'moves') timer = setTimeout(() => changed(list), 300); else changed(list);
+  if (list === 'audit') { auditQ = el.value.trim(); clearTimeout(timer); timer = setTimeout(loadAudit, 500); return; }
+  LIST[list].q = el.value; clearTimeout(timer); if (list === 'moves') timer = setTimeout(() => changed(list), 600); else changed(list);
 }
 document.addEventListener('compositionstart', () => { composing = true; });
 document.addEventListener('compositionend', e => { composing = false; if (e.target.matches('[data-find]')) find(e.target); });
@@ -793,7 +836,7 @@ function route() {
     if (layers.some(l => l.dirty || l.busy)) { history.pushState(null, '', '#' + page + (subId ? '/' + subId : '')); tryClose(); return; }
     closeAll();
   }
-  if (to === page && id === subId) return; page = to; subId = id; if (to === 'moves') M.rows = null; if (to === 'users') users = null; if (to === 'audit') audit = null;
+  if (to === page && id === subId) return; page = to; subId = id; if (to === 'moves') M.rows = null; if (to === 'users') users = null; if (to === 'audit') { audit = null; auditQ = ''; }
   draw(); $('#main').scrollTop = 0; $('#main').focus({ preventScroll: true });
 }
 addEventListener('hashchange', route); addEventListener('popstate', () => { if (!D) start(); });
@@ -801,6 +844,6 @@ addEventListener('hashchange', route); addEventListener('popstate', () => { if (
 const typing = () => /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName);
 async function refresh() {
   if (!D || document.hidden || layers.length || popup || typing() || countDirty() || Date.now() - D.at < 20000) return;
-  try { const d = await call('/api/data'); if (!D || layers.length || popup || typing()) return; D = d; D.at = new Date(); if (page === 'moves' && LIST.moves.page === 1) loadMoves(); draw(); ON_LOAD.forEach(f => f()); } catch { /* 下一轮再试 */ }
+  try { const d = await call('/api/data?v=' + encodeURIComponent(D.v), undefined, false, true); if (!D || layers.length || popup || typing()) return; if (d.same) { D.at = new Date(); return; } D = d; D.at = new Date(); if (page === 'moves' && LIST.moves.page === 1) loadMoves(); draw(); ON_LOAD.forEach(f => f()); } catch { /* 下一轮再试 */ }
 }
 document.addEventListener('visibilitychange', refresh); setInterval(refresh, 60000);

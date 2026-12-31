@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // 下载备份、恢复备份。备份里没有账号和密码，也没有图纸文件
 // 文件格式：第一行是说明（JSON，带钥匙编号和恢复码那一份锁），后面每行是一段加密的内容，按顺序编号，最后一段是结尾。少一行、换位置、改一个字都恢复不了
-import { Bad, audit, download, isErr, streamText, today } from './lib.js';
+import { Bad, audit, download, has, isErr, streamText, today } from './lib.js';
 import { adopt, openBytes, sealBytes } from './vault.js';
 
 const ROWS = 1000, SIZE = 5e5; // 一段最多这么多行、这么多字节。数据库一次最多读写 2 MB
@@ -35,7 +35,7 @@ async function read(text, env, raw, code) {
   if (!parts.pop()?.end) throw bad(); return { parts, next };
 }
 export const backupRoutes = tables => ({
-  'GET /api/backup': ['admin', async ({ d, by, env, raw }) => { await audit(d, by, '下载备份').run(); return download(`库存备份-${today()}.kucun`, 'application/octet-stream', streamText(dump(d, env, raw, tables))); }, { sure: true }],
+  'GET /api/backup': ['admin', async ({ d, by, env, raw }) => { await d.batch([audit(d, by, '下载备份'), d.q("INSERT INTO meta(k,v) VALUES('backup_at',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", String(Date.now()))]); return download(`库存备份-${today()}.kucun`, 'application/octet-stream', streamText(dump(d, env, raw, tables))); }, { sure: true }],
   'POST /api/restore': ['admin', async ({ d, b, by, env, raw }) => {
     const { parts, next } = await read(b.backup, env, raw, b.recovery), used = 'SELECT 1 x WHERE ' + tables.map(t => `EXISTS(SELECT 1 FROM ${t})`).join(' OR ');
     const st = [d.guard(`NOT EXISTS(${used})`)], n = {}, check = [], known = {};
@@ -58,3 +58,10 @@ export const backupRoutes = tables => ({
     return { code: !!next };
   }, { sure: true }],
 });
+
+// 有真数据、又超过 7 天没下载备份，提醒管理员
+export async function notices(d, me) {
+  if (!has(me, 'admin')) return []; const old = Date.now() - 7 * 864e5;
+  const r = await d.one("SELECT (SELECT v FROM meta WHERE k='backup_at') at, EXISTS(SELECT 1 FROM docs WHERE demo=0 AND ts<?) used", old); if (!r.used || Number(r.at) > old) return [];
+  return [{ id: `backup-${r.at || 'never'}`, level: 'warning', title: r.at ? '超过 7 天没下载备份' : '还没下载过备份', text: '建议每周下载一份，存到自己的电脑上。', hash: '#backup' }];
+}

@@ -44,7 +44,12 @@ export const day = (v, label = '日期', { future = false, empty = false, field 
 };
 export const keyOf = v => { if (typeof v !== 'string' || !/^[\w-]{16,64}$/.test(v)) throw new Bad('提交编号不对，请刷新页面'); return v; };
 export const list = (v, max, label) => { if (!Array.isArray(v) || !v.length) throw new Bad(`${label}是空的`); if (v.length > max) throw new Bad(`${label}一次最多 ${max} 行`); return v; };
-export const like = s => '%' + String(s).trim().slice(0, 60).replace(/[\\%_]/g, '\\$&') + '%';
+// D1 的 LIKE 最长 50 字节，按字节截断，不把一个汉字截成半个
+export const like = s => {
+  const enc = new TextEncoder(); let out = '', n = 0;
+  for (const c of String(s).trim()) { const x = /[\\%_]/.test(c) ? '\\' + c : c; if ((n += enc.encode(x).length) > 48) break; out += x; }
+  return '%' + out + '%';
+};
 
 /* ---------- 数据库。D1 的 batch 是一个整体：有一句失败，全部撤销 ---------- */
 export const db = env => ({
@@ -63,8 +68,8 @@ export const NO = (table, col = 'no') => `(SELECT ? || printf('%03d', COALESCE(M
 export const noPrefix = (two, date) => two + date.replaceAll('-', '') + '-';
 
 /* ---------- 导出 CSV：在数据库里拼好，后台不用逐行算 ---------- */
-// 文字开头是 = + - @ 的，前面加 '，防止被 Excel 当公式执行
-export const csvText = x => `'"' || CASE WHEN substr(${x},1,1) IN ('=','+','-','@',char(9),char(13)) THEN '''' ELSE '' END || replace(COALESCE(${x},''),'"','""') || '"'`;
+// 文字开头是 = + - @（包括全角）、制表符或换行的，前面加 '，防止被 Excel 当公式执行
+export const csvText = x => `'"' || CASE WHEN substr(${x},1,1) IN ('=','+','-','@','＝','＋','－','＠',char(9),char(10),char(13)) THEN '''' ELSE '' END || replace(COALESCE(${x},''),'"','""') || '"'`;
 export const csvNum = x => `printf('%.15g', ${x} / 1000.0)`;
 export function download(name, type, stream) {
   return new Response(stream, { headers: { 'Content-Type': type, 'Cache-Control': 'no-store', 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(name)}` } });
