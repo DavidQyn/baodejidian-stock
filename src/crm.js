@@ -242,7 +242,7 @@ export const routes = {
   'POST /api/drawing/delete': ['admin', async ({ d, b, by }) => {
     const id = intId(b.id), w = await d.one('SELECT no FROM drawings WHERE id=?', id); if (!w) return {};
     await d.batch([...dropDrawings(d, 'id=?', id), audit(d, by, '删除图纸', w.no)]); return {};
-  }],
+  }, { sure: true }],
 
   /* ---------- 示例数据 ---------- */
   'POST /api/crm/demo': ['admin', async ({ d, env, me }) => {

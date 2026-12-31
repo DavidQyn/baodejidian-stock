@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // 账号、登录、动态码、安全记录
-import { Bad, CAPS, audit, has, intId, isErr, text } from './lib.js';
+import { Bad, CAPS, audit, has, intId, isErr, like, text } from './lib.js';
 import { goodPepper, mac, makeVault, openOtp, openVault, rand, recode, rewrap, sealOtp, withCode } from './vault.js';
 
 const ITER = 600000, WAIT = 15 * 60e3, HOUR = 3600e3;
@@ -28,36 +28,57 @@ const newPass = async (keys, name, v) => {
 };
 
 /* ---------- 限制试密码 ---------- */
-async function hit(d, k) {
-  const now = Date.now(), old = now - WAIT;
-  const r = await d.one(`INSERT INTO fails(k,n,t) VALUES(?1,1,?2) ON CONFLICT(k) DO UPDATE SET n=CASE WHEN t<?3 THEN 1 ELSE n+1 END, t=CASE WHEN t<?3 THEN ?2 ELSE t END RETURNING n`, await sha(k), now, old);
-  return r.n;
-}
-async function limit(d, pairs) {
-  const n = await Promise.all(pairs.map(([k]) => hit(d, k)));
-  if (n.some((x, i) => x > pairs[i][1])) throw new Bad('输错次数太多，请 15 分钟后再试', 429);
+// 先只读一次：已经锁住的直接拒绝，一行都不写，免得被人拿来耗光当天的写入额度。没锁的再原子加一，很多请求同时来也不会一起漏过去
+// who 有值时，刚被锁的那一次记进安全记录。返回每一项现在是第几次
+async function limit(d, pairs, who) {
+  const now = Date.now(), old = now - WAIT, k = await Promise.all(pairs.map(p => sha(p[0]))), max = new Map(k.map((x, i) => [x, pairs[i][1]])), json = JSON.stringify(k), stop = () => new Bad('输错次数太多，请 15 分钟后再试', 429);
+  if ((await d.all('SELECT k, n FROM tries WHERE k IN (SELECT value FROM json_each(?)) AND t>=?', json, old)).some(r => r.n > max.get(r.k))) throw stop();
+  const rows = await d.all(`INSERT INTO tries(k,n,t) SELECT value,1,?2 FROM json_each(?1) WHERE 1 ON CONFLICT(k) DO UPDATE SET n=CASE WHEN t<?3 THEN 1 ELSE n+1 END, t=CASE WHEN t<?3 THEN ?2 ELSE t END RETURNING k, n`, json, now, old), n = new Map(rows.map(r => [r.k, r.n]));
+  if (rows.some(r => r.n > max.get(r.k))) { if (who && rows.some(r => r.n === max.get(r.k) + 1)) await audit(d, who, '试太多次，锁 15 分钟').run(); throw stop(); }
+  return k.map(x => n.get(x));
 }
 async function clear(d, zero, back = []) {
-  await d.batch([...(await Promise.all(zero.map(sha))).map(k => d.q('DELETE FROM fails WHERE k=?', k)), ...(await Promise.all(back.map(sha))).map(k => d.q('UPDATE fails SET n=max(n-1,0) WHERE k=?', k))]);
+  const j = async l => JSON.stringify(await Promise.all(l.map(sha)));
+  await d.batch([d.q('DELETE FROM tries WHERE k IN (SELECT value FROM json_each(?)) OR t<?', await j(zero), Date.now() - HOUR), ...(back.length ? [d.q('UPDATE tries SET n=max(n-1,0) WHERE k IN (SELECT value FROM json_each(?))', await j(back))] : [])]);
+}
+// 家用宽带一般有一整段 IPv6 地址，按前 64 位算同一个来源；IPv4 按整个地址
+export function network(ip) {
+  const v4 = /^(?:::ffff:)?(\d+\.\d+\.\d+\.\d+)$/i.exec(ip); if (v4 || !ip.includes(':')) return v4 ? v4[1] : ip;
+  const [a, b] = ip.toLowerCase().split('::'), x = a ? a.split(':') : [], y = b ? b.split(':') : [];
+  return [...x, ...(b === undefined ? [] : Array(Math.max(0, 8 - x.length - y.length)).fill('0')), ...y].slice(0, 4).map(h => h.replace(/^0+(?=.)/, '')).join(':') + '::/64';
 }
 
 /* ---------- 登录状态 ---------- */
 const COOKIE = '__Host-kucun';
 const setCookie = (v, age) => `${COOKIE}=${v}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${age}`;
-const tokenOf = req => (new RegExp(`(?:^|;\\s*)${COOKIE}=([\\w-]{43})(?:;|$)`).exec(req.headers.get('Cookie') || '') || [])[1];
+const cookieOf = (req, name) => (new RegExp(`(?:^|;\\s*)${name}=([\\w-]{43})(?:;|$)`).exec(req.headers.get('Cookie') || '') || [])[1], tokenOf = req => cookieOf(req, COOKIE);
+// 登录成功过的设备留一个记号。有记号的只按自己的次数算，别人乱试您的用户名，锁不住您常用的设备
+const DEVICE = '__Host-kucun-dev', DEVICE_AGE = 90 * 24 * HOUR;
+// 多久没动就要重新登录
+const IDLE = { admin: HOUR / 2, sales: 8 * HOUR }, SURE = 10 * 60e3;
 async function begin(c, user) {
   const token = b64u(rand(32)), age = user.role === 'admin' ? 12 * HOUR : 14 * 24 * HOUR;
   await c.d.batch([
     c.d.q('DELETE FROM sessions WHERE exp<?', Date.now()),
-    c.d.q('INSERT INTO sessions(hash,user,exp) VALUES(?,?,?)', await sha(token), user.id, Date.now() + age),
+    c.d.q('INSERT INTO sessions(hash,user,exp,sure,seen) VALUES(?,?,?,?,?)', await sha(token), user.id, Date.now() + age, Date.now(), Date.now()),
   ]);
   c.headers.append('Set-Cookie', setCookie(token, age / 1000));
 }
 export async function whoQuery(req, d) {
-  const t = tokenOf(req);
-  return d.q('SELECT u.id,u.name,u.role,u.otp IS NOT NULL otp FROM sessions s JOIN users u ON u.id=s.user WHERE s.hash=? AND s.exp>? AND u.off=0', await sha(t || ''), Date.now());
+  const t = tokenOf(req), now = Date.now();
+  return d.q(`SELECT u.id,u.name,u.role,u.otp IS NOT NULL otp,u.must,s.sure,s.seen FROM sessions s JOIN users u ON u.id=s.user WHERE s.hash=? AND s.exp>? AND u.off=0 AND s.seen>CASE u.role ${Object.entries(IDLE).map(([k, v]) => `WHEN '${k}' THEN ${now - v}`).join(' ')} ELSE 0 END`, await sha(t || ''), now);
 }
-export const whoOf = u => u && { ...u, otp: !!u.otp, caps: CAPS[u.role] || [] };
+export const whoOf = u => u && { ...u, otp: !!u.otp, must: !!u.must, caps: CAPS[u.role] || [] };
+// 登录以后、做事以前再查一遍。cap 是空的那些接口（改密码、动态码、退出）不受影响
+export async function gate(req, d, me, cap, opt) {
+  if (cap) {
+    if (me.must) throw new Bad('请先换掉初始密码', 403, { need: 'pass' });
+    if (me.role === 'admin' && !me.otp) throw new Bad('管理员要先开启动态码', 403, { need: 'otp' });
+  }
+  if (opt?.sure && me.sure < Date.now() - SURE) throw new Bad('请先确认是您本人', 403, { need: 'sure' });
+  // 页面自己定时刷新的不算在用
+  if (me.seen < Date.now() - 5 * 60e3 && !req.headers.get('X-Auto')) await d.run('UPDATE sessions SET seen=? WHERE hash=?', Date.now(), await sha(tokenOf(req)));
+}
 
 /* ---------- 动态码（RFC 6238） ---------- */
 const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
@@ -75,10 +96,17 @@ async function matchStep(raw, code) { // 前后各放宽 30 秒
 }
 const codeOf = v => { const c = String(v ?? '').trim(); if (!/^\d{6}$/.test(c)) throw new Bad('动态码是 6 位数字', 400, { field: 'code' }); return c; };
 
-async function checkMine({ keys, d, me }, key, field = 'pass') {
-  await limit(d, [[`c|${me.id}`, 8]]);
-  const u = await d.one('SELECT pass FROM users WHERE id=?', me.id);
+// 每个动态码只能用一次
+async function useCode(env, d, u, code) {
+  const step = /^\d{6}$/.test(String(code)) ? await matchStep(await openOtp(env, u.id, u.otp), String(code)) : 0;
+  return !!step && !!(await d.run('UPDATE users SET otp_step=? WHERE id=? AND otp_step<?', step, u.id, step)).meta.changes;
+}
+
+async function checkMine({ env, keys, d, me, by }, key, field = 'pass', code) {
+  await limit(d, [[`c|${me.id}`, 8]], by);
+  const u = await d.one('SELECT id, pass, otp FROM users WHERE id=?', me.id);
   if (!same(await stored(keys, me.name, passKey(key, field)), u.pass)) throw new Bad('现在的密码不对', 400, { field });
+  if (code !== undefined && u.otp) { codeOf(code); if (!await useCode(env, d, u, code)) throw new Bad('动态码不对，请等下一个再试', 400, { field: 'code' }); }
   await clear(d, [`c|${me.id}`]);
 }
 
@@ -90,9 +118,21 @@ export const schema = [['auth-1', [
   `CREATE TABLE audit(id INTEGER PRIMARY KEY, ts INTEGER NOT NULL, user TEXT NOT NULL, ip TEXT NOT NULL, act TEXT NOT NULL, detail TEXT NOT NULL)`,
 ]], ['auth-2', [
   `ALTER TABLE users ADD COLUMN salt TEXT NOT NULL DEFAULT ''`, `ALTER TABLE users ADD COLUMN iter INTEGER NOT NULL DEFAULT ${ITER}`,
+]], ['auth-3', [
+  // 输错次数。没有另外的行号索引，每次少写一行。原来的 fails 表不再用
+  `CREATE TABLE tries(k TEXT PRIMARY KEY, n INTEGER NOT NULL, t INTEGER NOT NULL) WITHOUT ROWID`,
+  `CREATE TABLE devices(hash TEXT NOT NULL, user INTEGER NOT NULL REFERENCES users(id), exp INTEGER NOT NULL, PRIMARY KEY(hash, user)) WITHOUT ROWID`,
+  `ALTER TABLE users ADD COLUMN must INTEGER NOT NULL DEFAULT 0`, // 初始密码，本人要换掉
+  ...['last_ts INTEGER NOT NULL DEFAULT 0', `last_at TEXT NOT NULL DEFAULT ''`, 'prev_ts INTEGER NOT NULL DEFAULT 0', `prev_at TEXT NOT NULL DEFAULT ''`].map(c => 'ALTER TABLE users ADD COLUMN ' + c),
+  `ALTER TABLE sessions ADD COLUMN sure INTEGER NOT NULL DEFAULT 0`, `ALTER TABLE sessions ADD COLUMN seen INTEGER NOT NULL DEFAULT 0`,
+  `ALTER TABLE audit ADD COLUMN place TEXT NOT NULL DEFAULT ''`,
 ]]];
 
-// [需要的权限, 处理函数]；null = 不用登录，'' = 登录就行
+// 退出所有设备，常用设备的记号也收回
+const kick = (d, id) => [d.q('DELETE FROM sessions WHERE user=?', id), d.q('DELETE FROM devices WHERE user=?', id)];
+const myOtp = b => (b.code === undefined ? '' : b.code);
+
+// [需要的权限, 处理函数, 选项]；权限 null = 不用登录，'' = 登录就行。选项 { sure: true } = 10 分钟内要确认过是本人
 export const routes = {
   // setup：还没有管理员；locked：主密钥不对，要用恢复码
   'GET /api/status': [null, async ({ env, d, keys, raw }) => { const setup = !raw && !await d.one('SELECT 1 x FROM users LIMIT 1'); return { ready: !setup || setupReady(env), setup, locked: !!raw && !keys, old: !raw && !setup }; }],
@@ -100,55 +140,65 @@ export const routes = {
   'POST /api/salt': [null, async ({ keys, d, b }) => { const n = norm(b.name).slice(0, 60), u = await d.one('SELECT salt, iter FROM users WHERE norm=?', n); return u || { salt: hex((await mac(keys.salt, n)).slice(0, 16)), iter: ITER }; }],
   // 建第一个管理员，同时生成根密钥和恢复码。恢复码只在这里给一次
   'POST /api/setup': [null, async c => {
-    const { env, d, b, ip } = c; if (await d.one('SELECT 1 x FROM users LIMIT 1')) throw new Bad('已经有管理员了，请直接登录', 409); if (!setupReady(env)) throw new Bad('部署还没完成，安装码没有设好', 503);
-    await limit(d, [['setup|' + ip, 10], ['setup', 60]]);
+    const { env, d, b, ip, by } = c; if (await d.one('SELECT 1 x FROM users LIMIT 1')) throw new Bad('已经有管理员了，请直接登录', 409); if (!setupReady(env)) throw new Bad('部署还没完成，安装码没有设好', 503);
+    await limit(d, [['setup|' + network(ip), 10], ['setup', 60]]);
     if (!same(String(b.code ?? ''), String(env.SETUP_CODE))) throw new Bad('安装码不对', 403, { field: 'code' });
     const name = userName(b.name), { code, raw } = await makeVault(env), pass = await newPass(await openVault(env, raw), name, b.pass);
     try {
-      const r = await d.batch([d.guard('NOT EXISTS(SELECT 1 FROM users)'), d.q("INSERT INTO meta(k,v) VALUES('vault',?)", raw), d.q("INSERT INTO users(name,norm,pass,salt,iter,role) VALUES(?,?,?,?,?,'admin')", name, norm(name), ...pass), audit(d, { name, ip }, '建立第一个管理员')]);
+      const r = await d.batch([d.guard('NOT EXISTS(SELECT 1 FROM users)'), d.q("INSERT INTO meta(k,v) VALUES('vault',?)", raw), d.q("INSERT INTO users(name,norm,pass,salt,iter,role) VALUES(?,?,?,?,?,'admin')", name, norm(name), ...pass), audit(d, { ...by, name }, '建立第一个管理员')]);
       await begin(c, { id: r[2].meta.last_row_id, role: 'admin' });
     } catch (e) { if (isErr(e, 'guard_ok') || isErr(e, 'UNIQUE')) throw new Bad('已经有管理员了，请直接登录', 409); throw e; }
     return { recovery: code };
   }],
   // 恢复码的两种用法：主密钥不对时重新接上；主密钥没问题时，给忘了密码或丢了手机的管理员重设
-  'POST /api/recover': [null, async ({ env, d, b, ip, raw, keys }) => {
+  'POST /api/recover': [null, async ({ env, d, b, by, raw, keys }) => {
     if (!keys) {
-      const now = await rewrap(env, raw, b.recovery); await d.batch([d.q("UPDATE meta SET v=? WHERE k='vault' AND v=?", now, raw), audit(d, { name: '', ip }, '用恢复码换主密钥')]); return {};
+      const now = await rewrap(env, raw, b.recovery); await d.batch([d.q("UPDATE meta SET v=? WHERE k='vault' AND v=?", now, raw), audit(d, by, '用恢复码换主密钥')]); return {};
     }
     await withCode(JSON.parse(raw), b.recovery);
     const u = await d.one("SELECT id, name FROM users WHERE norm=? AND role='admin' AND off=0", norm(b.name).slice(0, 60)); if (!u) throw new Bad('没有这个管理员账号，或者已经停用', 404, { field: 'name' });
-    await d.batch([d.q('UPDATE users SET pass=?, salt=?, iter=?, otp=NULL, otp_new=NULL WHERE id=?', ...await newPass(keys, u.name, b.pass), u.id), d.q('DELETE FROM sessions WHERE user=?', u.id), audit(d, { name: u.name, ip }, '用恢复码重设密码')]); return {};
+    await d.batch([d.q('UPDATE users SET pass=?, salt=?, iter=?, otp=NULL, otp_new=NULL, must=0 WHERE id=?', ...await newPass(keys, u.name, b.pass), u.id), ...kick(d, u.id), audit(d, { ...by, name: u.name }, '用恢复码重设密码')]); return {};
   }],
   'POST /api/recovery/new': ['admin', async c => {
-    const { env, d, b, raw } = c; await checkMine(c, b.pass); const v = await recode(env, raw);
+    const { env, d, raw } = c, v = await recode(env, raw);
     await d.batch([d.guard("EXISTS(SELECT 1 FROM meta WHERE k='vault' AND v=?)", raw), d.q("UPDATE meta SET v=? WHERE k='vault'", v.raw), d.q("DELETE FROM meta WHERE k='recovery_ok'"), audit(d, c.by, '重新生成恢复码')]); return { recovery: v.code };
-  }],
+  }, { sure: true }],
   'POST /api/recovery/ok': ['admin', async ({ d, by }) => { await d.batch([d.q("INSERT INTO meta(k,v) VALUES('recovery_ok','1') ON CONFLICT(k) DO NOTHING"), audit(d, by, '确认抄好了恢复码')]); return {}; }],
   'POST /api/login': [null, async c => {
-    const { env, keys, d, b, ip } = c, n = norm(b.name).slice(0, 60), key = passKey(b.pass), door = b.as === 'admin' ? 'admin' : 'staff';
-    const a = [`p|${ip}|${n}`, `i|${ip}`, `u|${n}`];
-    await limit(d, [[a[0], 8], [a[1], 60], [a[2], 100]]);
-    const u = await d.one('SELECT * FROM users WHERE norm=? AND off=0', n), ok = same(await stored(keys, n, key), u ? u.pass : '0'.repeat(64));
-    if (!u || !ok) { await audit(d, { name: text(b.name, '用户名', 60), ip }, '登录失败', '用户名或密码不对').run(); throw new Bad('用户名或密码不对', 401); }
-    if ((u.role === 'admin') !== (door === 'admin')) throw new Bad(door === 'admin' ? '这不是管理员账号，请从员工入口登录' : '管理员请从管理员入口登录', 403);
+    const { env, keys, d, b, by, req, ip } = c, n = norm(b.name).slice(0, 60), key = passKey(b.pass), door = b.as === 'admin' ? 'admin' : 'staff', net = network(ip), mark = cookieOf(req, DEVICE), who = { ...by, name: text(b.name, '用户名', 60) };
+    const u = await d.one('SELECT * FROM users WHERE norm=? AND off=0', n), dev = mark && u ? await d.one('SELECT exp FROM devices WHERE hash=? AND user=? AND exp>?', await sha(mark), u.id, Date.now()) : null;
+    // 用过的设备自己算；没用过的，按来源加用户名、来源、用户名、全站四样一起限
+    const a = dev ? [[`d|${mark}|${u.id}`, 10]] : [[`p|${net}|${n}`, 8], [`i|${net}`, 30], [`u|${n}`, 30], ['all', 60]], times = await limit(d, a, who), undo = a.slice(1).map(x => x[0]);
+    // 同一个来源乱试时只记第一次，后面被锁再记一次，免得把真正的事挤掉
+    const wrong = async why => { if (times[dev ? 0 : 1] === 1) await audit(d, who, '登录失败', why).run(); };
+    const ok = same(await stored(keys, n, key), u ? u.pass : '0'.repeat(64));
+    if (!u || !ok) { await wrong('用户名或密码不对'); throw new Bad('用户名或密码不对', 401); }
+    if ((u.role === 'admin') !== (door === 'admin')) { await audit(d, who, '登录失败', '密码正确，但走错入口').run(); throw new Bad(door === 'admin' ? '这不是管理员账号，请从员工入口登录' : '管理员请从管理员入口登录', 403); }
     if (u.otp) {
-      if (b.otp == null || b.otp === '') { await clear(d, [], a); throw new Bad('请填动态码', 401, { otp: true }); }
-      await limit(d, [['o|' + u.id, 10]]);
-      const step = /^\d{6}$/.test(String(b.otp)) ? await matchStep(await openOtp(env, u.id, u.otp), String(b.otp)) : 0;
-      // 每个动态码只能用一次
-      const used = step && (await d.run('UPDATE users SET otp_step=? WHERE id=? AND otp_step<?', step, u.id, step)).meta.changes;
-      if (!used) { await audit(d, { name: u.name, ip }, '登录失败', '动态码不对').run(); throw new Bad('动态码不对，请等下一个再试', 401, { otp: true, field: 'otp' }); }
+      if (b.otp == null || b.otp === '') { await clear(d, [], a.map(x => x[0])); throw new Bad('请填动态码', 401, { otp: true }); }
+      const [m] = await limit(d, [['o|' + u.id, 10]], who);
+      if (!await useCode(env, d, u, b.otp)) { if (m === 1) await audit(d, who, '登录失败', '密码正确，动态码不对').run(); throw new Bad('动态码不对，请等下一个再试', 401, { otp: true, field: 'otp' }); }
     }
-    await clear(d, [a[0], 'o|' + u.id], a.slice(1)); await begin(c, u); await audit(d, { name: u.name, ip }, '登录', door === 'admin' ? '管理员入口' : '员工入口').run(); return {};
+    await clear(d, [a[0][0], 'o|' + u.id], undo); await begin(c, u);
+    const now = Date.now(), at = [by.place, ip].filter(Boolean).join(' '), st = [d.q('UPDATE users SET prev_ts=last_ts, prev_at=last_at, last_ts=?, last_at=? WHERE id=?', now, at, u.id), audit(d, who, '登录', dev ? '' : '新设备')];
+    if (!dev || dev.exp < now + DEVICE_AGE / 2) {
+      const t = mark || b64u(rand(32)); st.push(d.q('DELETE FROM devices WHERE exp<?', now), d.q('INSERT INTO devices(hash,user,exp) VALUES(?,?,?) ON CONFLICT(hash,user) DO UPDATE SET exp=excluded.exp', await sha(t), u.id, now + DEVICE_AGE));
+      c.headers.append('Set-Cookie', `${DEVICE}=${t}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${DEVICE_AGE / 1000}`);
+    }
+    await d.batch(st); return {};
   }],
+  // 没换初始密码、没开动态码时，别的接口都不给，页面靠这个知道该做哪一步
+  'GET /api/me': ['', async ({ d, me }) => { const u = await d.one('SELECT prev_ts, prev_at FROM users WHERE id=?', me.id); return { id: me.id, name: me.name, role: me.role, otp: me.otp, must: me.must, last: u.prev_ts ? { ts: u.prev_ts, at: u.prev_at } : null }; }],
+  // 做要紧的事以前确认是本人，10 分钟内有效。刚登录的不用再确认
+  'POST /api/confirm': ['', async c => { await checkMine(c, c.b.pass, 'pass', myOtp(c.b)); await c.d.run('UPDATE sessions SET sure=? WHERE hash=?', Date.now(), await sha(tokenOf(c.req))); return {}; }],
   'POST /api/logout': ['', async ({ req, d, headers }) => { await d.run('DELETE FROM sessions WHERE hash=?', await sha(tokenOf(req))); headers.append('Set-Cookie', setCookie('', 0)); return {}; }],
   'POST /api/password': ['', async c => {
     const { keys, d, b, me } = c; await checkMine(c, b.old, 'old'); const h = await newPass(keys, me.name, b.pass);
-    await d.batch([d.q('UPDATE users SET pass=?, salt=?, iter=? WHERE id=?', ...h, me.id), d.q('DELETE FROM sessions WHERE user=?', me.id), audit(d, c.by, '改密码')]);
+    await d.batch([d.q('UPDATE users SET pass=?, salt=?, iter=?, must=0 WHERE id=?', ...h, me.id), d.q('DELETE FROM sessions WHERE user=?', me.id), audit(d, c.by, '改密码')]);
     await begin(c, me); return {};
   }],
   'POST /api/otp/new': ['', async c => {
-    const { env, d, b, me } = c; await checkMine(c, b.pass); const raw = rand(20), secret = base32(raw);
+    const { env, d, b, me } = c; await checkMine(c, b.pass, 'pass', myOtp(b)); const raw = rand(20), secret = base32(raw);
     await d.run('UPDATE users SET otp_new=? WHERE id=?', await sealOtp(env, me.id, raw), me.id);
     return { secret, uri: `otpauth://totp/${encodeURIComponent('宝德机电:' + me.name)}?secret=${secret}&issuer=${encodeURIComponent('宝德机电')}` };
   }],
@@ -158,13 +208,13 @@ export const routes = {
     const step = await matchStep(await openOtp(env, me.id, u.otp_new), code); if (!step) throw new Bad('动态码不对，请看手机时间准不准', 400, { field: 'code' });
     await d.batch([d.q('UPDATE users SET otp=otp_new,otp_new=NULL,otp_step=? WHERE id=?', step, me.id), d.q('DELETE FROM sessions WHERE user=? AND hash<>?', me.id, await sha(tokenOf(req))), audit(d, c.by, '开启动态码')]); return {};
   }],
-  'POST /api/otp/off': ['', async c => { await checkMine(c, c.b.pass); await c.d.batch([c.d.q('UPDATE users SET otp=NULL,otp_new=NULL WHERE id=?', c.me.id), audit(c.d, c.by, '关闭动态码')]); return {}; }],
+  'POST /api/otp/off': ['', async c => { if (c.me.role === 'admin') throw new Bad('管理员不能关掉动态码。换手机请点“换手机”', 409); await checkMine(c, c.b.pass, 'pass', myOtp(c.b)); await c.d.batch([c.d.q('UPDATE users SET otp=NULL,otp_new=NULL WHERE id=?', c.me.id), audit(c.d, c.by, '关闭动态码')]); return {}; }],
   'GET /api/users': ['admin', async ({ d }) => ({ users: (await d.all('SELECT id,name,role,off,otp IS NOT NULL otp FROM users ORDER BY id')).map(u => ({ ...u, off: !!u.off, otp: !!u.otp })) })],
   'POST /api/user': ['admin', async c => {
     const { keys, d, b, me } = c, role = String(b.role); if (!Object.hasOwn(CAPS, role)) throw new Bad('请选择权限', 400, { field: 'role' });
     if (b.id == null) {
       const name = userName(b.name), h = await newPass(keys, name, b.pass);
-      try { await d.batch([d.q('INSERT INTO users(name,norm,pass,salt,iter,role) VALUES(?,?,?,?,?,?)', name, norm(name), ...h, role), audit(d, c.by, '新增账号', `${name}，${role}`)]); }
+      try { await d.batch([d.q('INSERT INTO users(name,norm,pass,salt,iter,role,must) VALUES(?,?,?,?,?,?,1)', name, norm(name), ...h, role), audit(d, c.by, '新增账号', `${name}，${role}`)]); }
       catch (e) { if (isErr(e, 'users.norm')) throw new Bad('这个用户名已经有了', 409, { field: 'name' }); throw e; }
       return {};
     }
@@ -173,10 +223,15 @@ export const routes = {
     if (id === me.id && (b.pass || b.otpReset)) throw new Bad('自己的密码和动态码请到“我的账号”里改');
     const h = b.pass ? await newPass(keys, u.name, b.pass) : [], what = [role !== u.role && `权限 ${u.role} 改成 ${role}`, off !== u.off && (off ? '停用' : '启用'), b.pass && '重设密码', b.otpReset && '清除动态码'].filter(Boolean);
     if (!what.length) return {};
-    await d.batch([d.q(`UPDATE users SET role=?,off=?${b.pass ? ',pass=?,salt=?,iter=?' : ''}${b.otpReset ? ',otp=NULL,otp_new=NULL' : ''} WHERE id=?`, role, off, ...h, id), ...(id === me.id ? [] : [d.q('DELETE FROM sessions WHERE user=?', id)]), audit(d, c.by, '修改账号', `${u.name}：${what.join('，')}`)]);
+    try { await d.batch([d.q(`UPDATE users SET role=?,off=?${b.pass ? ',pass=?,salt=?,iter=?,must=1' : ''}${b.otpReset ? ',otp=NULL,otp_new=NULL' : ''} WHERE id=?`, role, off, ...h, id), ...(id === me.id ? [] : b.pass || b.otpReset || off ? kick(d, id) : [d.q('DELETE FROM sessions WHERE user=?', id)]), d.guard("EXISTS(SELECT 1 FROM users WHERE role='admin' AND off=0)"), audit(d, c.by, '修改账号', `${u.name}：${what.join('，')}`)]); }
+    catch (e) { if (isErr(e, 'guard_ok')) throw new Bad('至少要留一个在用的管理员', 409); throw e; }
     return {};
+  }, { sure: true }],
+  'GET /api/audit': ['admin', async ({ d, url }) => {
+    const p = url.searchParams, q = (p.get('q') || '').trim(), before = p.get('before') ? intId(p.get('before')) : Number.MAX_SAFE_INTEGER;
+    const rows = await d.all(`SELECT id,ts,user,ip,place,act,detail FROM audit WHERE id<?1 ${q ? 'AND (' + ['user', 'act', 'detail', 'ip'].map(k => k + " LIKE ?2 ESCAPE '\\'").join(' OR ') + ')' : ''} ORDER BY id DESC LIMIT 101`, before, ...(q ? [like(q)] : []));
+    return { rows: rows.slice(0, 100), more: rows.length > 100 };
   }],
-  'GET /api/audit': ['admin', async ({ d }) => ({ rows: await d.all('SELECT ts,user,ip,act,detail FROM audit ORDER BY id DESC LIMIT 200') })],
 };
 
 export async function notices(d, me) {

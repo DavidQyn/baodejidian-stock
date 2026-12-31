@@ -35,7 +35,7 @@ async function read(text, env, raw, code) {
   if (!parts.pop()?.end) throw bad(); return { parts, next };
 }
 export const backupRoutes = tables => ({
-  'GET /api/backup': ['admin', async ({ d, by, env, raw }) => { await audit(d, by, '下载备份').run(); return download(`库存备份-${today()}.kucun`, 'application/octet-stream', streamText(dump(d, env, raw, tables))); }],
+  'GET /api/backup': ['admin', async ({ d, by, env, raw }) => { await audit(d, by, '下载备份').run(); return download(`库存备份-${today()}.kucun`, 'application/octet-stream', streamText(dump(d, env, raw, tables))); }, { sure: true }],
   'POST /api/restore': ['admin', async ({ d, b, by, env, raw }) => {
     const { parts, next } = await read(b.backup, env, raw, b.recovery), used = 'SELECT 1 x WHERE ' + tables.map(t => `EXISTS(SELECT 1 FROM ${t})`).join(' OR ');
     const st = [d.guard(`NOT EXISTS(${used})`)], n = {}, check = [], known = {};
@@ -56,5 +56,5 @@ export const backupRoutes = tables => ({
     if (await d.one(used)) throw new Bad('现在已经有数据了。为了不弄乱，只能恢复到空的系统里。', 409);
     try { await d.batch(st); } catch (e) { console.error(e); if (isErr(e, 'constraint') || isErr(e, 'STOCK_')) throw new Bad('备份里的数字对不上，没有恢复，现有数据没动'); throw e; }
     return { code: !!next };
-  }],
+  }, { sure: true }],
 });

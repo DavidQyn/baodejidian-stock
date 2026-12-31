@@ -57,7 +57,7 @@ export const db = env => ({
   guard: (cond, ...a) => env.DB.prepare(`INSERT INTO guard(ok) SELECT CASE WHEN (${cond}) THEN 1 ELSE 0 END`).bind(...a),
 });
 export const isErr = (e, s) => String(e && e.message).includes(s) || String(e?.cause?.message ?? '').includes(s);
-export const audit = (d, who, act, detail = '') => d.q('INSERT INTO audit(ts,user,ip,act,detail) VALUES(?,?,?,?,?)', Date.now(), who.name || '', who.ip || '', act, String(detail).slice(0, 300));
+export const audit = (d, who, act, detail = '') => d.q('INSERT INTO audit(ts,user,ip,place,act,detail) VALUES(?,?,?,?,?,?)', Date.now(), who.name || '', who.ip || '', who.place || '', act, String(detail).slice(0, 300));
 // 单号：前缀 + 日期 + 三位流水，在数据库里算，几个人同时开单也不会重号
 export const NO = (table, col = 'no') => `(SELECT ? || printf('%03d', COALESCE(MAX(CAST(substr(${col}, 12) AS INTEGER)), 0) + 1) FROM ${table} WHERE ${col} LIKE ? || '%')`;
 export const noPrefix = (two, date) => two + date.replaceAll('-', '') + '-';

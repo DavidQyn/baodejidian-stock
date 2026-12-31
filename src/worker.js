@@ -56,17 +56,20 @@ export default {
     try {
       const id = `${req.method} ${url.pathname}`, r = Object.hasOwn(ROUTES, id) ? ROUTES[id] : null; if (!r) throw new Bad('没有这个接口', 404);
       const status = id === 'GET /api/status';
+      // 不用登录的接口最容易被人刷，按来源限次数。没有配这一项就跳过
+      const from = req.headers.get('CF-Connecting-IP') || '本机'; if (r[0] === null && env.GATE?.limit && !(await env.GATE.limit({ key: auth.network(from) })).success) throw new Bad('请求太多了，请过一分钟再试', 429);
       if (!auth.ready(env)) { if (status) return json(200, { ready: false, setup: false }); throw new Bad('部署还没完成，密钥没有设好', 503); }
       await (built ??= build(env).catch(e => { built = null; throw e; }));
-      const d = db(env), ip = req.headers.get('CF-Connecting-IP') || '本机', got = await d.batch([d.q("SELECT v FROM meta WHERE k='vault'"), ...(r[0] === null ? [] : [await auth.whoQuery(req, d)])]);
+      const d = db(env), ip = from, got = await d.batch([d.q("SELECT v FROM meta WHERE k='vault'"), ...(r[0] === null ? [] : [await auth.whoQuery(req, d)])]);
       // 每次都看一眼根密钥有没有换。主密钥不对时，除了看状态和用恢复码，什么都不让做，免得写进以后打不开的内容
       const raw = got[0].results[0]?.v, keys = raw ? await openVault(env, raw) : null, me = got[1] ? auth.whoOf(got[1].results[0]) : null;
       if (raw && !keys && !status && id !== 'POST /api/recover') throw new Bad('主密钥（PEPPER）和这个数据库对不上，为了保护数据，暂时什么都不能改。请改回原来的 PEPPER，或者用恢复码重新接上。', 503);
       if (!raw && !status && id !== 'POST /api/setup') throw new Bad(r[0] === null ? '还没有管理员，请先刷新页面' : '请先登录', r[0] === null ? 503 : 401);
       if (r[0] !== null && !me) throw new Bad('请先登录', 401);
       if (r[0] && !has(me, r[0])) throw new Bad('您的账号没有这个权限', 403);
-      const b = req.method === 'POST' ? r[2]?.raw ? await readRaw(req, url, r[2].raw) : await readBody(req, url, id === 'POST /api/restore' ? 30e6 : 2e6) : null;
-      const out = await r[1]({ req, env: { ...env, keys }, keys, raw, url, d, b, me, ip, headers, by: { name: me?.name, ip }, modules: MODULES });
+      if (me) await auth.gate(req, d, me, r[0], r[2]);
+      const b = req.method === 'POST' ? r[2]?.raw ? await readRaw(req, url, r[2].raw) : await readBody(req, url, r[0] === null ? 4096 : id === 'POST /api/restore' ? 30e6 : 2e6) : null;
+      const out = await r[1]({ req, env: { ...env, keys }, keys, raw, url, d, b, me, ip, headers, by: { name: me?.name, ip, place: req.cf?.country || '' }, modules: MODULES });
       if (out instanceof Response) { for (const [k, v] of headers) if (!out.headers.has(k)) out.headers.set(k, v); return out; }
       return json(200, out);
     } catch (e) {
