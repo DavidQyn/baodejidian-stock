@@ -310,7 +310,7 @@ const VIEW = {
   backup() {
     const full = D.items.length;
     return head('数据在云端。建议每周下载一份，存到自己的电脑上。', '') + section(grid([
-      card('下载备份', '<p>备份文件里有全部库存数据。请放在安全的地方，不要发给别人。</p>', btn('下载备份', 'backup')),
+      card('下载备份', '<p>备份文件里有库存、客户、询价、订单和单据，不包含图纸文件，图纸请自己另外留一份。请放在安全的地方，不要发给别人。</p>', btn('下载备份', 'backup')),
       card('从备份恢复', full ? alertBox('info', '现在不能恢复', '只能恢复到空的库存里。现在已经有物料了。') : `<form class="pf-v6-c-form" novalidate><div class="pf-v6-c-form__group"><div class="pf-v6-c-form__group-control">${filePick('json', '.json,application/json', pickedBackup?.name)}${helper('restore-help', '选以前下载的备份文件，文件名以 .json 结尾。')}</div></div></form>`, full ? '' : btn('恢复', 'restore', { attrs: pickedBackup ? '' : 'disabled' })),
     ]));
   },
