@@ -39,6 +39,14 @@ async function readBody(req, url, max) {
   try { const v = JSON.parse(await new Blob(parts).text() || '{}'); if (v && typeof v === 'object' && !Array.isArray(v)) return v; } catch { /* 往下报错 */ }
   throw new Bad('请求内容不对');
 }
+// 少数接口收的是文件内容（路由第三项写 { raw: 最大字节 }）。检查和 JSON 一样严：类型、来源、大小
+async function readRaw(req, url, max) {
+  if (req.headers.get('Content-Type') !== 'application/octet-stream') throw new Bad('请求格式不对', 415);
+  if (req.headers.get('Origin') !== url.origin) throw new Bad('来源不对', 403);
+  if (Number(req.headers.get('Content-Length')) > max) throw new Bad('内容太大', 413);
+  const parts = []; let n = 0; for await (const p of req.body || []) { n += p.length; if (n > max) throw new Bad('内容太大', 413); parts.push(p); }
+  return new Uint8Array(await new Blob(parts).arrayBuffer());
+}
 export default {
   async fetch(req, env) {
     const url = new URL(req.url), headers = new Headers({ ...SAFE, 'Cache-Control': 'no-store' });
@@ -51,7 +59,7 @@ export default {
       const d = db(env), ip = req.headers.get('CF-Connecting-IP') || '本机', me = r[0] === null ? null : await auth.who(req, d);
       if (r[0] !== null && !me) throw new Bad('请先登录', 401);
       if (r[0] && !has(me, r[0])) throw new Bad('您的账号没有这个权限', 403);
-      const b = req.method === 'POST' ? await readBody(req, url, id === 'POST /api/restore' ? 30e6 : 2e6) : null;
+      const b = req.method === 'POST' ? r[2]?.raw ? await readRaw(req, url, r[2].raw) : await readBody(req, url, id === 'POST /api/restore' ? 30e6 : 2e6) : null;
       const out = await r[1]({ req, env, url, d, b, me, ip, headers, by: { name: me?.name, ip }, modules: MODULES });
       if (out instanceof Response) { for (const [k, v] of headers) if (!out.headers.has(k)) out.headers.set(k, v); return out; }
       return json(200, out);
