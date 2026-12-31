@@ -23,6 +23,7 @@ export async function boot({ dir = mkdtempSync(path.join(tmpdir(), 'kucun-')), p
     }
     get = u => this.go('GET', u); post = (u, b = {}, h) => this.go('POST', u, b, h);
     async ok(u, b) { const r = b ? await this.post(u, b) : await this.get(u); assert.equal(r.s, 200, JSON.stringify(r.o)); return r.o; }
+    async backup() { let all = '', next = ''; do { const r = await this.ok('/api/backup' + (next && '?next=' + encodeURIComponent(next))); all += r.part; next = r.next; } while (next); return all; }
     // 测试里少算几次，省时间。pass 是登录用的，fresh 是设新密码用的（次数.盐.结果）
     async pass(name, p) { const { salt, iter } = await this.ok('/api/salt', { name }); assert.equal(iter, 600000); return kdf(p, salt); }
     fresh(name, p) { const salt = createHash('sha256').update(name + p).digest('hex').slice(0, 32); return `600000.${salt}.${kdf(p, salt)}`; }

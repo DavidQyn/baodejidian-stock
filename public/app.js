@@ -67,8 +67,10 @@ async function download(url, fallback) {
   let r; try { r = await fetch(url); } catch { throw new Error('连不上服务器，请检查网络后再试。'); }
   if (!r.ok) { const o = await r.json().catch(() => ({})); if (o.need === 'sure') { await askSure(); return download(url, fallback); } if (r.status === 401) sessionGone(); throw new Error(o.error || '没有下载成功，请稍后再试。'); }
   let blob; try { blob = await r.blob(); } catch { throw new Error('没有下载完整，请再点一次。'); }
-  const name = /filename\*=UTF-8''([^;]+)/i.exec(r.headers.get('content-disposition') || ''), a = document.createElement('a');
-  a.href = URL.createObjectURL(blob); a.download = name ? decodeURIComponent(name[1]) : fallback;
+  const name = /filename\*=UTF-8''([^;]+)/i.exec(r.headers.get('content-disposition') || ''); saveBlob(blob, name ? decodeURIComponent(name[1]) : fallback);
+}
+function saveBlob(blob, name) {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
   document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
 
@@ -749,7 +751,14 @@ const ACT = {
     await call('/api/cats', { cats: [...D.cats, v.cat.trim()] }).catch(e => { throw Object.assign(e, { field: 'cat' }); }); await load(); DONE(L, '已新增');
   }, { check: v => ({ cat: D.cats.includes(v.cat.trim()) && '已经有这个类别了' }) }),
   'cat-del'(b) { const c = b.dataset.cat, n = D.items.filter(i => i.cat === c).length; if (D.cats.length < 2) return toast('warning', '至少留一个类别'); confirmBox(`删除类别“${c}”？`, n ? `有 ${n} 种物料在用这个类别。物料不会动，只是新增时选不到它了。` : '还没有物料用它。', '删除', async () => { await call('/api/cats', { cats: D.cats.filter(x => x !== c) }); await load(); toast('success', '已删除'); }, 'danger'); },
-  async backup(b) { busy(b, true, '正在准备'); try { await download('/api/backup', `库存备份-${D.today}.kucun`); toast('success', '备份已下载'); } finally { if (b.isConnected) busy(b, false); } },
+  // 一段一段要，齐了才存成文件
+  async backup(b) {
+    busy(b, true, '正在准备'); try {
+      const got = []; let next = '';
+      do { const r = await call('/api/backup' + (next && '?next=' + encodeURIComponent(next))); got.push(r.part); next = r.next; $(`.${B}__text`, b).textContent = `已下载 ${got.length} 段`; } while (next);
+      saveBlob(new Blob(got), `库存备份-${D.today}.kucun`); toast('success', '备份已下载');
+    } catch (e) { throw new Error(`备份没有下载完，没有存成文件。${e.message}`); } finally { if (b.isConnected) busy(b, false); }
+  },
   file: b => $('[data-file]', b.closest('.pf-v6-c-file-upload')).click(),
   'file-clear'(b) { if (b.dataset.kind === 'json') { pickedBackup = null; return draw(); } const box = b.closest('.pf-v6-c-file-upload'); $('[data-file-name]', box).value = ''; const t = $('[data-paste]', box); t.value = ''; previewPaste(t); t.focus(); },
   restore: () => restoreBox(false),

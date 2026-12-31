@@ -51,7 +51,7 @@ test('导入、导出防公式、备份和恢复要对得上', async () => {
   assert.equal((await staff.post('/api/import', { key: key(), rows: [...rows, { code: 'd-1', name: 'x', unit: '件' }] })).s, 400); assert.equal(await qty('D-1'), undefined);
   assert.equal((await staff.ok('/api/import', { key: k, rows })).n, 2); assert.equal((await staff.ok('/api/import', { key: k, rows })).again, true); assert.equal(await qty('D-1'), 3.25);
   const csv = await staff.ok('/api/items.csv'); assert.match(csv, /"'=1\+1"/); assert.match(csv, /"乙""b"/); assert.match(csv, /,3\.25,/); assert.match(await staff.ok('/api/moves.csv?q=RK'), /采购入库/);
-  const backup = await admin.ok('/api/backup'), file = readBackup(backup, recovery); assert.ok(!backup.includes('D-1')); assert.ok(!/pass|"norm"/.test(JSON.stringify(file.parts))); assert.equal((await admin.post('/api/restore', { backup })).s, 409);
+  const backup = await admin.backup(), file = readBackup(backup, recovery); assert.ok(!backup.includes('D-1')); assert.ok(!/pass|"norm"/.test(JSON.stringify(file.parts))); assert.equal((await admin.post('/api/restore', { backup })).s, 409);
   const fresh = await boot(), { admin: a2 } = await fresh.team(); assert.equal((await a2.post('/api/restore', { backup })).o.need, 'recovery'); assert.equal((await a2.post('/api/restore', { backup, recovery: recovery.replace(/^./, c => (c === '7' ? '8' : '7')) })).s, 400);
   await a2.ok('/api/restore', { backup, recovery: recovery.toLowerCase().replaceAll('-', ' ') });
   const before = (await admin.ok('/api/data')).items, now = (await a2.ok('/api/data')).items; assert.deepEqual(now, before);

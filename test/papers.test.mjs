@@ -19,7 +19,7 @@ const ship = (n, more = {}) => ({ key: key(), type: 'delivery', order: 1, date: 
 const deal = (more = {}) => ({ key: key(), type: 'contract', order: 1, date: D, due: '2026-02-01', pay: SAMPLE.pay, terms: SAMPLE.terms, total: '1245.06', ...more });
 
 test('准备：用恢复备份放进客户、物料和订单', async () => {
-  const t = (cols, ...rows) => ({ cols, rows }), f = readBackup(await admin.ok('/api/backup'), recovery);
+  const t = (cols, ...rows) => ({ cols, rows }), f = readBackup(await admin.backup(), recovery);
   f.parts = [...Object.entries({
     items: t(['id', 'code', 'name', 'unit', 'qty', 'off'], [1, 'S-1', '示例外框', '件', 0, 0], [2, 'S-2', '示例钢料', 'kg', 0, 0]),
     customers: t(['id', 'name', 'user', 'ts'], [1, '示例客户甲', '老板', 1]),
@@ -42,7 +42,7 @@ test('条款和公司资料：只有管理员能改，存库前加密，示例�
   await admin.ok('/api/paper/terms', { pay: '甲付款', terms: '第一条\n第二条', ok: true }); await admin.ok('/api/paper/company', { name: '示例公司', bank: '示例账号' });
   const { id } = await sales.ok('/api/paper', deal({ total: '1245.05', pay: '甲付款', terms: '第一条\n第二条' })), p = await sales.ok('/api/paper?id=' + id);
   assert.equal(p.body.sample, false); assert.equal(p.body.company.bank, '示例账号'); assert.equal(p.body.terms, '第一条\n第二条');
-  const raw = JSON.stringify(readBackup(await admin.ok('/api/backup'), recovery).parts); assert.ok(raw.includes('v1.')); assert.ok(!raw.includes('示例账号')); assert.equal(raw.split('第二条').length, 2);
+  const raw = JSON.stringify(readBackup(await admin.backup(), recovery).parts); assert.ok(raw.includes('v1.')); assert.ok(!raw.includes('示例账号')); assert.equal(raw.split('第二条').length, 2);
 });
 test('权限：仓管看不到合同、价格和联系方式，只看的人什么单都看不到', async () => {
   const all = await admin.ok('/api/papers'), ht = all.rows.find(r => r.type === 'contract');

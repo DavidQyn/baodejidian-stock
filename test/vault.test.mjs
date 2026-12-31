@@ -36,7 +36,7 @@ test('换一把主密钥重新打开', async t => {
     assert.equal((await c.login('老板', PASS, 'admin')).s, 401); assert.equal((await c.login('老板', 'new password 1', 'admin')).s, 200); assert.equal((await c.get('/api/data')).o.need, 'otp'); await c.otp('老板', 'new password 1'); last = c; const n = (await c.ok('/api/notices')).rows.map(x => x.id); assert.ok(n.includes('recovery') && n.some(x => x.startsWith('alert:recover')) && n.some(x => x.startsWith('alert:rewrap')), n.join());
   });
   await t.test('两个客户的密文对调，会报错，不会显示成别人的', async () => {
-    const f = readBackup(await last.ok('/api/backup'), code), t = f.parts.find(p => p.table === 'customers'), i = t.cols.indexOf('phone_x');
+    const f = readBackup(await last.backup(), code), t = f.parts.find(p => p.table === 'customers'), i = t.cols.indexOf('phone_x');
     [t.rows[0][i], t.rows[1][i]] = [t.rows[1][i], t.rows[0][i]];
     const { admin: b } = await (await boot()).team(); await b.ok('/api/restore', { backup: writeBackup(f), recovery: code }); assert.equal((await b.get('/api/customer?id=1')).s, 500); assert.equal((await b.get('/api/customers')).s, 200);
   });

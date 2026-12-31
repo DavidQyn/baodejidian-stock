@@ -17,7 +17,10 @@ test('通知：每种账号都读得全；有真数据、8 天没备份会提醒
   for (const r of ['admin', 'staff', 'sales', 'viewer']) assert.equal((await c[r].ok('/api/notices')).failed, false, r);
   assert.ok(!(await ids(admin)).includes('backup-never')); const { id } = await staff.ok('/api/item', { code: 'A', name: '料', unit: '件' });
   await staff.ok('/api/doc', { key: key(), type: 'in', kind: '采购入库', date: today, lines: [{ item: id, qty: '5' }] }); sql('UPDATE docs SET ts=ts-8*86400000');
-  assert.ok((await ids(admin)).includes('backup-never')); assert.ok(!(await ids(staff)).includes('backup-never')); await admin.ok('/api/backup'); assert.ok(!(await ids(admin)).some(x => x.startsWith('backup')));
+  assert.ok((await ids(admin)).includes('backup-never')); assert.ok(!(await ids(staff)).includes('backup-never')); 
+  const a = await admin.ok('/api/backup'); assert.ok(a.next); await admin.ok('/api/backup?next=' + encodeURIComponent(a.next)); assert.ok((await ids(admin)).includes('backup-never')); // 只下了一半
+  assert.equal((await admin.get('/api/backup?next=' + encodeURIComponent(a.next.slice(0, 40) + (a.next[40] === 'x' ? 'y' : 'x') + a.next.slice(41)))).s, 409); assert.equal((await admin.get('/api/backup?next=items')).s, 409);
+  await admin.backup(); assert.ok(!(await ids(admin)).some(x => x.startsWith('backup')));
 });
 test('密码对、动态码错：提醒管理员，没用过的设备一天最多 30 次，用过的不受影响', async () => {
   sql('DELETE FROM tries'); const x = new Client(), pass = await x.pass('老板', PASS), go = () => x.post('/api/login', { name: '老板', pass, as: 'admin', otp: '000000' }); assert.equal((await go()).s, 401);
