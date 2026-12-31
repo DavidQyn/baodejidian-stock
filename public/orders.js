@@ -111,11 +111,11 @@ const orderCrumb = o => `<section class="pf-v6-c-page__main-breadcrumb"><div cla
 const orderPapersOk = () => typeof paperNew === 'function' && (can('paper') || can('order.w'));
 function orderPage() {
   const id = Number(subId), ok = Number.isSafeInteger(id) && id > 0, o = ok && ORD.one?.id === id ? ORD.one : null;
-  if (ok && (ORD.oneId !== id || Date.now() - ORD.oneAt > 15000)) { if (ORD.oneId !== id) ORD.oneErr = ''; queueMicrotask(() => loadOrder(id)); ORD.oneAt = Date.now(); ORD.oneId = id; }
+  if (ok && (ORD.oneId !== id || Date.now() - ORD.oneAt > 15000)) { if (ORD.oneId !== id) ORD.oneErr = ''; if (ORD.pageId !== id) { ORD.pageId = id; ORD.tab = 'steps'; } queueMicrotask(() => loadOrder(id)); ORD.oneAt = Date.now(); ORD.oneId = id; }
   if (!o) return orderCrumb() + section(!ok || ORD.oneErr ? empty('打不开这张订单', esc(ORD.oneErr || '地址不对。'), btn('回到订单列表', 'go', { kind: 'primary', data: { to: 'orders' } }), { kind: 'warning', icon: 'warning' }) : `<div class="pf-v6-l-bullseye">${spinner()}</div>`);
   const list = [['steps', '进度'], ['lines', '明细'], ['logs', '记录'], ...(orderPapersOk() ? [['papers', '单据']] : [])], tab = list.some(t => t[0] === ORD.tab) ? ORD.tab : 'steps';
   const acts = can('crm') ? actions(o.status === 'open' ? [btn('标成已完成', 'order-turn', { kind: 'primary', data: { to: 'done' } }), btn('修改订单', 'order-edit'), kebab('order-one', '更多操作')] : [btn('重新打开', 'order-turn', { data: { to: 'open' } })]) : '';
-  return orderCrumb(o) + `<section class="pf-v6-c-page__main-section" aria-labelledby="page-title"><div class="pf-v6-c-page__main-body"><div class="pf-v6-l-flex pf-m-row-gap-md pf-m-justify-content-space-between pf-m-align-items-center"><div class="pf-v6-l-flex__item"><h1 class="pf-v6-c-content--h1 pf-m-page-title" id="page-title">${esc(o.title)} ${orderLabel(o)}</h1><p class="pf-v6-c-content--p">${esc(o.customer_name)}，交期 ${esc(o.due)}${o.status === 'open' ? '，' + orderDueText(o) : ''}</p></div>${acts ? `<div class="pf-v6-l-flex__item">${acts}</div>` : ''}</div></div></section>
+  return orderCrumb(o) + `<section class="pf-v6-c-page__main-section" aria-labelledby="page-title"><div class="pf-v6-c-page__main-body"><div class="pf-v6-l-flex pf-m-row-gap-md pf-m-justify-content-space-between pf-m-align-items-center"><div class="pf-v6-l-flex__item"><div class="pf-v6-l-flex pf-m-column pf-m-space-items-sm"><div class="pf-v6-l-flex__item"><div class="pf-v6-l-flex pf-m-space-items-sm pf-m-align-items-center"><div class="pf-v6-l-flex__item"><h1 class="pf-v6-c-content--h1 pf-m-page-title" id="page-title">${esc(o.title)}</h1></div><div class="pf-v6-l-flex__item">${orderLabel(o)}</div></div></div><div class="pf-v6-l-flex__item"><p class="pf-v6-c-content--p">${esc(o.customer_name)}，交期 ${esc(o.due)}${o.status === 'open' ? '，' + orderDueText(o) : ''}</p></div></div></div>${acts ? `<div class="pf-v6-l-flex__item">${acts}</div>` : ''}</div></div></section>
     <section class="pf-v6-c-page__main-tabs"><div class="pf-v6-c-page__main-body">${orderTabBar('订单内容', 'order-tab', list, tab)}</div></section>` + section(`<section class="pf-v6-c-tab-content" role="tabpanel" aria-label="${list.find(t => t[0] === tab)[1]}" tabindex="0"><div class="pf-v6-c-tab-content__body">${ORDER_TAB[tab](o)}</div></section>`);
 }
 MENUS['order-one'] = () => [[{ t: '取消订单', act: 'order-turn', data: { to: 'cancel' }, danger: true }]];
@@ -192,12 +192,12 @@ const ORDER_BODY = [
       { t: '库存物料', mod: 'pf-m-width-20', c: l => orderCellSelect(items, l.item, `data-ol="${at(l)}" data-k="item"`, `第 ${at(l) + 1} 行 库存物料`) },
       { t: '数量', c: l => inp(l, 'qty', '数量', 'inputmode="decimal"') }, { t: '单位', mod: 'pf-m-width-10', c: l => inp(l, 'unit', '单位', `maxlength="10" ${l.item || l.sent ? 'readonly' : ''}`) },
       ...(can('money') ? [{ t: '单价（元）', c: l => inp(l, 'price', '单价', 'inputmode="decimal"') }] : []),
-      { say: '操作', td: 'pf-v6-c-table__action', c: l => iconBtn('close', 'order-line-del', `删掉第 ${at(l) + 1} 行`, { data: { i: at(l) }, attrs: W.lines.length < 2 || l.sent ? 'disabled' : '' }) },
+      { say: '操作', td: 'pf-m-nowrap', c: l => iconBtn('close', 'order-line-del', `删掉第 ${at(l) + 1} 行`, { data: { i: at(l) }, attrs: W.lines.length < 2 || l.sent ? 'disabled' : '' }) },
     ], W.lines, { grid: 'lg' }), btn('加一行', 'order-line-add', { kind: 'link' }));
   },
   W => stack(W.sample ? alertBox('info', '现在这些工序是例子', '不是公司的真实工序，请按这张订单实际要做的改。', can('admin') ? link('改常用工序', 'order-steps') : '') : '', table('工序', [
     { t: '工序', mod: 'pf-m-width-60', c: s => { const i = W.steps.indexOf(s); return cellInput(`data-os="${i}" maxlength="20"`, s.name, `第 ${i + 1} 道工序`); } },
-    { t: '状态', td: 'pf-m-nowrap', c: s => ({ doing: label('正在做', 'blue'), done: label('做完了', 'green') })[s.status] || label('还没开始') },
+    ...(W.id ? [{ t: '状态', td: 'pf-m-nowrap', c: s => ({ doing: '正在做', done: '做完了' })[s.status] || '还没开始' }] : []),
     { say: '操作', td: 'pf-m-nowrap', c: s => { const i = W.steps.indexOf(s), n = s.name || `第 ${i + 1} 道`; return actions([iconBtn('up', 'order-step-up', `${n} 往前移`, { data: { i }, attrs: i ? '' : 'disabled' }), iconBtn('down', 'order-step-down', `${n} 往后移`, { data: { i }, attrs: i < W.steps.length - 1 ? '' : 'disabled' }), iconBtn('close', 'order-step-del', `去掉 ${n}`, { data: { i }, attrs: W.steps.length < 2 || (s.status && s.status !== 'todo') ? 'disabled' : '' })]); } },
   ], W.steps), btn('加一道工序', 'order-step-add', { kind: 'link' })),
   W => stack(describe([['客户', esc(orderCustomer(W))], ['订单名称', esc(W.title)], ['客户订单号', esc(W.ref)], ['下单日期', esc(W.date)], ['交期', esc(W.due)], ['备注', esc(W.note)]], 'pf-m-2-col pf-m-3-col-on-lg'),
@@ -250,6 +250,9 @@ document.addEventListener('input', e => {
   } else if (t.name) W[t.name] = t.value;
 });
 
+// 列表往下滚过的话，回到抽屉顶上。只上下滚，不然滑进来的时候整块会被带歪
+function orderSideTop() { const m = $('#main'), box = $('[data-side]'), up = m && box ? m.getBoundingClientRect().top - box.getBoundingClientRect().top : 0; if (up > 0) (m.scrollHeight > m.clientHeight ? m : m.parentElement).scrollTop -= up; }
+
 /* ---------- 点按 ---------- */
 Object.assign(ACT, {
   'orders-tab'(b) { LIST.orders.tab = b.dataset.tab; LIST.orders.page = 1; draw(); },
@@ -257,7 +260,7 @@ Object.assign(ACT, {
   // 宽屏在右边打开，手机上直接开整页
   'order-open'(b) {
     const id = Number(b.dataset.id); if (!matchMedia('(min-width: 48rem)').matches) { location.hash = 'orders/' + id; return; }
-    ORD.side = id; ORD.sideFrom = id; if (ORD.one?.id !== id) ORD.oneErr = ''; drawOrderSide(); loadOrder(id); const t = $('[data-side-title]'); t.focus({ preventScroll: true }); t.scrollIntoView({ block: 'nearest' });
+    ORD.side = id; ORD.sideFrom = id; if (ORD.one?.id !== id) ORD.oneErr = ''; drawOrderSide(); loadOrder(id); const t = $('[data-side-title]'); t.focus({ preventScroll: true }); orderSideTop();
   },
   'order-side-close'() { const id = ORD.side; ORD.side = 0; drawOrderSide(); $(`[data-act="order-open"][data-id="${id}"]`)?.focus(); },
   'order-tab'(b) { ORD.tab = b.dataset.tab; if (ORD.tab === 'papers') ORD.papers = null; draw(); },
