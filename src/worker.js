@@ -7,10 +7,11 @@ import * as crm from './crm.js';
 import * as orders from './orders.js';
 import * as papers from './papers.js';
 import * as notices from './notices.js';
+import * as home from './home.js';
 import { backupRoutes } from './backup.js';
 
 // 新模块加在这里。每个模块可以有 schema（建表）、tables（要备份的表）、routes（接口）、notices（通知）
-const MODULES = [auth, stock, crm, orders, papers, notices];
+const MODULES = [auth, stock, crm, orders, papers, notices, home];
 
 const TABLES = MODULES.flatMap(m => m.tables || []);
 const ROUTES = Object.assign({}, ...MODULES.map(m => m.routes), backupRoutes(TABLES));
