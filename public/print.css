@@ -1,0 +1,38 @@
+/* SPDX-License-Identifier: GPL-2.0-only
+   合同和送货单在纸上的样子。屏幕预览和打印用同一份，全用黑白，深色模式下也是白纸 */
+.paper { box-sizing: border-box; width: 100%; max-width: 210mm; margin-inline: auto; padding: 14mm; background: #fff; color: #000; border: 1px solid #8a8a8a; font-size: 10.5pt; line-height: 1.6; overflow-wrap: anywhere; color-scheme: light; }
+.paper h2 { font-size: 18pt; font-weight: 700; text-align: center; letter-spacing: .2em; margin-block: 0 5mm; }
+.paper h3 { font-size: 11pt; font-weight: 700; margin-block: 4mm 1mm; }
+.paper p, .paper dl, .paper dd { margin: 0; }
+.paper dl > div { display: flex; gap: 2mm; }
+.paper dt { flex: none; }
+.paper dt::after { content: "："; }
+.paper dd { flex: 1; min-width: 0; }
+.paper > dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(60mm, 1fr)); column-gap: 8mm; }
+.paper-from { font-size: 13pt; font-weight: 700; text-align: center; }
+.paper .paper-mark { border: 2px solid #000; font-size: 13pt; font-weight: 700; text-align: center; padding: 2mm; margin-block-end: 5mm; }
+.paper-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(60mm, 1fr)); column-gap: 8mm; }
+.paper-scroll { overflow-x: auto; margin-block: 5mm 3mm; }
+.paper table { width: 100%; border-collapse: collapse; }
+.paper th, .paper td { border: 1px solid #000; padding: 1.5mm 2mm; text-align: start; vertical-align: top; }
+.paper th { font-weight: 700; white-space: nowrap; }
+.paper td.n { text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.paper-sum { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 8mm; font-weight: 700; }
+.paper-sign { margin-block-start: 12mm; row-gap: 8mm; }
+.paper-sign dl > div { min-height: 11mm; align-items: end; }
+.paper-sign dd { border-block-end: 1px solid #000; }
+@media (max-width: 47.99rem) { .paper { padding: 5mm; } .paper table { min-width: 130mm; } }
+#print-copy { display: none; }
+@page { size: A4; margin: 14mm; }
+@media print {
+  body:has(> #print-copy) > :not(#print-copy) { display: none !important; }
+  body:has(> #print-copy) { background: #fff; }
+  html:has(#print-copy), body:has(> #print-copy) { height: auto; overflow: visible; }
+  #print-copy { display: block; }
+  #print-copy .paper { max-width: none; padding: 0; border: 0; }
+  #print-copy table { min-width: 0; }
+  #print-copy .paper-scroll { overflow: visible; }
+  #print-copy thead { display: table-header-group; }
+  #print-copy tr, #print-copy .paper-sign, #print-copy .paper-two, #print-copy .paper-sum { break-inside: avoid; }
+  #print-copy h3 { break-after: avoid; }
+}
