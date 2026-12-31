@@ -182,3 +182,9 @@ export const routes = {
     await d.batch([d.q(`DELETE FROM lines WHERE item IN(${mine})`), d.q(`DELETE FROM docs WHERE void_of IS NOT NULL AND ${gone}`, ids), d.q(`DELETE FROM docs WHERE ${gone}`, ids), d.q('DELETE FROM items WHERE demo=1'), audit(d, by, '清掉示例数据')]); return {};
   }],
 };
+
+// 低于安全库存的提醒。用完了和不够是两件事，编号分开，情况变了会再提醒一次
+export async function notices(d) {
+  const rows = await d.all('SELECT id, name, unit, qty, min FROM items WHERE off=0 AND min>0 AND qty<min ORDER BY qty*1.0/min, id LIMIT 50');
+  return rows.map(i => ({ id: `low:${i.id}:${i.qty ? 'low' : 'out'}`, level: i.qty ? 'warning' : 'danger', title: i.qty ? `${i.name} 不足` : `${i.name} 没有了`, text: `现有 ${i.qty / 1000} ${i.unit}，安全库存 ${i.min / 1000} ${i.unit}。`, hash: `#items/${i.id}` }));
+}
