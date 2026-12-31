@@ -66,7 +66,7 @@ const homeSize = new ResizeObserver(() => homeChart());
 function homeNext(o) { // 最先要交的几个订单
   const late = x => (x.due < D.today ? status('过了交期', 'danger') : x.due === D.today ? status('今天要交', 'warning') : '');
   return homeCard('最先要交的订单', o.next.length ? table('最先要交的订单', [
-    { t: '订单', c: x => `<a href="#orders/${x.id}">${esc(x.title)}</a>${small(esc(`${x.customer_name} · ${x.no}`))}` }, { t: '交期', td: 'pf-m-nowrap', c: x => `${esc(x.due)}${late(x) ? `<br>${late(x)}` : ''}` }, { t: '工序', td: 'pf-m-nowrap', c: x => (x.steps ? `做完 ${x.done} / ${x.steps}` : '没有排') },
+    { t: '订单', c: x => `<a href="#orders/${x.id}">${esc(x.title)}</a>${small(esc(`${x.customer_name} · ${x.no}`))}` }, { t: '交期和工序', td: 'pf-m-nowrap', c: x => `${esc(x.due)}${late(x) ? `<br>${late(x)}` : ''}${small(x.steps ? `做完 ${x.done} / ${x.steps} 道` : '没有排工序')}` },
   ], o.next) : homeBody('现在没有进行中的订单。'), o.next.length ? homeGo('orders', '看全部订单') : '');
 }
 function homeLow(on) {

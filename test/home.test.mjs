@@ -62,3 +62,12 @@ test('新密码的规矩', async () => {
   assert.equal(checkNewPass('老板')({ pass: 'mango-river-58K', pass2: 'mango-river-58K' }).pass, undefined); assert.ok(checkNewPass()({ name: 'mango', pass: 'mango-river-58K', pass2: 'x' }).pass);
   const made = new Set(); for (let i = 0; i < 200; i++) { const p = passMake('示例'); assert.match(p, /^(\w{4}-){3}\w{4}$/); assert.ok(ok(p)); assert.equal(passLevel(p)[0], '强'); made.add(p); } assert.equal(made.size, 200);
 });
+
+test('总览：订单、询价和金额', async () => {
+  const day = n => new Date(Date.now() + 8 * 3600e3 + n * 864e5).toISOString().slice(0, 10), customer = (await sales.ok('/api/customer', { name: '示例客户', key: key() })).id;
+  const make = (due, lines, date = day(-20)) => sales.ok('/api/order', { key: key(), customer, title: '示例外框', ref: '', date, due, note: '', steps: [{ name: '下料' }], lines });
+  await make(day(-1), [{ name: '甲', qty: '2.5', unit: '件', price: '10.10' }, { name: '乙', qty: 1, unit: '件' }]); await make(day(0), [{ name: '甲', qty: 1, unit: '件', price: '0.05' }]); await make(day(7), [{ name: '甲', qty: 1, unit: '件' }]); await make(day(8), [{ name: '甲', qty: 1, unit: '件' }]);
+  const h = await sales.ok('/api/home'); assert.deepEqual({ ...h.orders, next: h.orders.next.map(x => x.due) }, { open: 4, overdue: 1, soon: 2, next: [day(-1), day(0), day(7), day(8)] });
+  assert.deepEqual(h.money, { sum: 25.3, blank: 3, lines: 5 }); assert.equal(h.orders.next[0].steps, 1); assert.equal(h.orders.next[0].done, 0);
+  for (const c of [staff, viewer]) { const t = JSON.stringify(await c.ok('/api/home')); assert.ok(!/money|price|25\.3|enquiries/.test(t)); }
+});
