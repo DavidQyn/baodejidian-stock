@@ -1,0 +1,58 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// 后台入口：/api/ 开头的走这里，其他是 public/ 里的页面
+import { Bad, db, has, isErr } from './lib.js';
+import * as auth from './auth.js';
+import * as stock from './stock.js';
+import { backupRoutes } from './backup.js';
+
+// 新模块加在这里。每个模块可以有 schema（建表）、tables（要备份的表）、routes（接口）
+const MODULES = [auth, stock];
+
+const TABLES = MODULES.flatMap(m => m.tables || []);
+const ROUTES = Object.assign({}, ...MODULES.map(m => m.routes), backupRoutes(TABLES));
+const SCHEMA = [['base-1', [`CREATE TABLE meta(k TEXT PRIMARY KEY, v TEXT NOT NULL)`, `CREATE TABLE guard(ok INTEGER CONSTRAINT guard_ok CHECK(ok=1))`]], ...MODULES.flatMap(m => m.schema || [])];
+
+/* ---------- 建表：第一次打开时自动建，以后只加不改 ---------- */
+let built; // 每个实例只检查一次
+async function build(env) {
+  const d = db(env);
+  for (let i = 0; ; i++) try {
+    await d.run('CREATE TABLE IF NOT EXISTS migrations(id TEXT PRIMARY KEY, ts INTEGER NOT NULL)');
+    const have = new Set((await d.all('SELECT id FROM migrations')).map(r => r.id));
+    for (const [id, sql] of SCHEMA) if (!have.has(id)) await d.batch([d.q('INSERT INTO migrations VALUES(?,?)', id, Date.now()), ...sql.map(s => d.q(s))]);
+    return;
+  } catch (e) { if (i > 2) throw e; await new Promise(r => setTimeout(r, 200)); } // 两个实例同时建表，后来的重新看一遍
+}
+
+const SAFE = { 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'same-origin', 'Strict-Transport-Security': 'max-age=31536000', 'X-Robots-Tag': 'noindex, nofollow', 'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'", 'Cross-Origin-Resource-Policy': 'same-origin' };
+async function readBody(req, url, max) {
+  if (!/^application\/json\b/i.test(req.headers.get('Content-Type') || '')) throw new Bad('请求格式不对', 415);
+  if (req.headers.get('Origin') !== url.origin) throw new Bad('来源不对', 403); // 别的网站不能替用户提交
+  if (Number(req.headers.get('Content-Length')) > max) throw new Bad('内容太大', 413);
+  const parts = []; let n = 0;
+  for await (const p of req.body || []) { n += p.length; if (n > max) throw new Bad('内容太大', 413); parts.push(p); }
+  try { const v = JSON.parse(await new Blob(parts).text() || '{}'); if (v && typeof v === 'object' && !Array.isArray(v)) return v; } catch { /* 往下报错 */ }
+  throw new Bad('请求内容不对');
+}
+export default {
+  async fetch(req, env) {
+    const url = new URL(req.url), headers = new Headers({ ...SAFE, 'Cache-Control': 'no-store' });
+    if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(req);
+    const json = (code, o) => { headers.set('Content-Type', 'application/json; charset=utf-8'); return new Response(JSON.stringify(o), { status: code, headers }); };
+    try {
+      const id = `${req.method} ${url.pathname}`, r = Object.hasOwn(ROUTES, id) ? ROUTES[id] : null; if (!r) throw new Bad('没有这个接口', 404);
+      if (!auth.ready(env)) { if (id === 'GET /api/status') return json(200, { ready: false, setup: false }); throw new Bad('部署还没完成，密钥没有设好', 503); }
+      await (built ??= build(env).catch(e => { built = null; throw e; }));
+      const d = db(env), ip = req.headers.get('CF-Connecting-IP') || '本机', me = r[0] === null ? null : await auth.who(req, d);
+      if (r[0] !== null && !me) throw new Bad('请先登录', 401);
+      if (r[0] && !has(me, r[0])) throw new Bad('您的账号没有这个权限', 403);
+      const b = req.method === 'POST' ? await readBody(req, url, id === 'POST /api/restore' ? 30e6 : 2e6) : null;
+      const out = await r[1]({ req, env, url, d, b, me, ip, headers, by: { name: me?.name, ip } });
+      if (out instanceof Response) { for (const [k, v] of headers) if (!out.headers.has(k)) out.headers.set(k, v); return out; }
+      return json(200, out);
+    } catch (e) {
+      if (e instanceof Bad) return json(e.code, { error: e.message, ...e.extra });
+      console.error(e?.stack || e); return json(500, { error: isErr(e, 'overloaded') || isErr(e, 'timed out') ? '服务器正忙，请稍后再点一次，不会重复记' : '服务器出错了，请稍后再试' });
+    }
+  },
+};
