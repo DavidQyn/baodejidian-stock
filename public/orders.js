@@ -278,3 +278,5 @@ Object.assign(ACT, {
   'order-step-up': b => orderMove(b, -1), 'order-step-down': b => orderMove(b, 1),
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !e.defaultPrevented && ORD.side && page === 'orders' && !layers.length && $('[data-side-panel]')?.contains(document.activeElement)) ACT['order-side-close'](); });
+// 抽屉滑进来时，浏览器有时会为了露出按钮把整块往左卷，这里马上卷回去
+document.addEventListener('scroll', e => { const t = e.target; if (t.scrollLeft && t.matches?.('[data-side], [data-side] > .pf-v6-c-drawer__main')) t.scrollLeft = 0; }, true);
