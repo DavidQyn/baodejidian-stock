@@ -1,0 +1,41 @@
+/* SPDX-License-Identifier: GPL-2.0-only
+   只补 PatternFly 没有的部分，不改它的间距和尺寸。字体授权见 fonts/OFL.txt
+   中文引号不用西文字体，所以范围里跳过 U+2018 到 U+201D */
+@font-face {
+  font-family: "Red Hat Text"; src: url(/fonts/RedHatTextVF.woff2) format("woff2"); font-weight: 300 700; font-display: swap;
+  unicode-range: U+0000-024F, U+2000-2017, U+201E-206F, U+20A0-20BF, U+2122;
+}
+@font-face {
+  font-family: "Red Hat Display"; src: url(/fonts/RedHatDisplayVF.woff2) format("woff2"); font-weight: 300 900; font-display: swap;
+  unicode-range: U+0000-024F, U+2000-2017, U+201E-206F, U+20A0-20BF, U+2122;
+}
+:root {
+  --pf-t--global--font--family--body: "Red Hat Text", "PingFang SC", "Noto Sans SC", "Noto Sans CJK SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  --pf-t--global--font--family--heading: "Red Hat Display", "PingFang SC", "Noto Sans SC", "Noto Sans CJK SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  color-scheme: light;
+}
+/* 官方变量写在 :root 上，深色时这里要跟着改原生日期选择器和滚动条 */
+:root.pf-v6-theme-dark { color-scheme: dark; }
+body { background: var(--pf-t--global--background--color--secondary--default); -webkit-text-size-adjust: 100%; }
+#app { height: 100%; }
+
+/* 页头的名字是文字，不要链接的颜色和下划线 */
+.brand { color: var(--pf-t--global--text--color--regular); text-decoration: none; }
+/* 浏览器自带的日期框比别的输入框高 2px，拉齐 */
+input[type="date"]::-webkit-datetime-edit, input[type="date"]::-webkit-datetime-edit-fields-wrapper { padding-block: 0; }
+
+/* 弹出的菜单由脚本定位，要盖在弹窗上面 */
+.menu-pop { position: fixed; z-index: var(--pf-t--global--z-index--2xl); overflow-y: auto; }
+/* 换页后焦点会放到正文上，方便读屏软件，不用给整块画框 */
+main[tabindex="-1"]:focus { outline: none; }
+/* 已经冲销的单，单号划掉 */
+.voided { text-decoration: line-through; }
+/* 二维码四周的白边是标准要求的，深色下也要白底 */
+.qr { display: block; max-width: 100%; height: auto; }
+/* 贴表格时一行不折，好对着看 */
+.paste { min-height: 11rem; white-space: pre; font-family: var(--pf-t--global--font--family--mono); }
+/* PatternFly 的 display 会盖掉 hidden，这里压回去 */
+[hidden] { display: none !important; }
+/* 窄屏上表格一行变一张卡片，空的格子不占地方 */
+@media (max-width: 47.99rem) { .pf-v6-c-table__td[data-label]:has(> div:empty, > div > [data-diff]:empty) { display: none; } }
+@media (max-width: 61.99rem) { .pf-m-grid-lg .pf-v6-c-table__td[data-label]:has(> div:empty) { display: none; } }
