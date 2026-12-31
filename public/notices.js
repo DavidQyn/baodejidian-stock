@@ -4,6 +4,7 @@
 const NOTE_KIND = { items: '库存', moves: '出入库', count: '盘点', orders: '订单', customers: '客户', enquiries: '询价', papers: '合同和送货单', me: '我的账号', users: '账号', cats: '类别', audit: '安全', backup: '备份' };
 // rows：null 表示还没读到；known：见过的编号，用来认出新来的；done：刚标过已读、后台可能还没记上的；shut：收起来的分组
 const NOTE = { rows: null, failed: false, known: null, done: new Set(), shut: new Set(), seq: 0 };
+const NOTE_SAY = { danger: '要紧：', warning: '注意：', info: '提示：' }; // 给读屏软件听的
 const noteNew = () => (NOTE.rows || []).filter(r => !r.read);
 
 function bell() {
@@ -11,7 +12,7 @@ function bell() {
   return `<button type="button" class="${B} ${!n ? 'pf-m-read' : list.some(r => r.level === 'danger') ? 'pf-m-attention' : 'pf-m-unread'} pf-m-stateful ${open ? 'pf-m-clicked' : ''}" data-act="notes" aria-expanded="${open}" aria-label="${n ? `通知，${n} 条没看` : '通知'}"><span class="${B}__icon pf-m-start">${icon('bell')}</span>${n ? `<span class="${B}__text">${n > 99 ? '99+' : n}</span>` : ''}</button>`;
 }
 function noteItem(r) {
-  return `<li class="pf-v6-c-notification-drawer__list-item pf-m-hoverable pf-m-${r.level} ${r.read ? 'pf-m-read' : ''}" tabindex="0" data-act="note" data-id="${esc(r.id)}"><div class="pf-v6-c-notification-drawer__list-item-header"><span class="pf-v6-c-notification-drawer__list-item-header-icon">${icon(r.level)}</span><h2 class="pf-v6-c-notification-drawer__list-item-header-title"><span class="pf-v6-screen-reader">${r.read ? '已看过，' : '没看过，'}${SAY[r.level]}</span>${esc(r.title)}</h2></div>${r.read ? '' : `<div class="pf-v6-c-notification-drawer__list-item-action">${kebab(`note:${encodeURIComponent(r.id)}`, `${r.title} 的操作`)}</div>`}<div class="pf-v6-c-notification-drawer__list-item-description">${esc(r.text)}</div></li>`;
+  return `<li class="pf-v6-c-notification-drawer__list-item pf-m-hoverable pf-m-${r.level} ${r.read ? 'pf-m-read' : ''}" tabindex="0" data-act="note" data-id="${esc(r.id)}"><div class="pf-v6-c-notification-drawer__list-item-header"><span class="pf-v6-c-notification-drawer__list-item-header-icon">${icon(r.level)}</span><h2 class="pf-v6-c-notification-drawer__list-item-header-title"><span class="pf-v6-screen-reader">${r.read ? '已看过，' : '没看过，'}${NOTE_SAY[r.level]}</span>${esc(r.title)}</h2></div>${r.read ? '' : `<div class="pf-v6-c-notification-drawer__list-item-action">${kebab(`note:${encodeURIComponent(r.id)}`, `${r.title} 的操作`)}</div>`}<div class="pf-v6-c-notification-drawer__list-item-description">${esc(r.text)}</div></li>`;
 }
 function noteDrawer() {
   const X = 'pf-v6-c-notification-drawer', n = noteNew().length, kinds = [...new Set((NOTE.rows || []).map(r => r.kind))].sort((a, b) => Object.keys(NOTE_KIND).indexOf(a) - Object.keys(NOTE_KIND).indexOf(b));
@@ -37,7 +38,7 @@ async function noteLoad() {
   NOTE.rows = r.rows.map(x => ({ ...x, read: x.read || NOTE.done.has(x.id) })); NOTE.failed = r.failed;
   if (NOTE.known) { // 开着页面时新来的才弹出来，刚打开时已有的不弹
     const fresh = NOTE.rows.filter(x => !x.read && !NOTE.known.has(x.id));
-    if (fresh.length > 2) toast(fresh.some(x => x.level === 'danger') ? 'danger' : 'warning', `来了 ${fresh.length} 条新通知，点右上角的铃铛看`); else fresh.forEach(x => toast(x.level, x.title));
+    if (fresh.length > 2) toast(fresh.some(x => x.level === 'danger') ? 'danger' : 'warning', `来了 ${fresh.length} 条新通知，点右上角的铃铛看`, ''); else fresh.forEach(x => toast(x.level, x.title, NOTE_SAY[x.level]));
   }
   if (!r.failed || !NOTE.known) NOTE.known = ids; else ids.forEach(x => NOTE.known.add(x)); // 有模块没读出来时，别把它的通知当成新的
   noteDraw();

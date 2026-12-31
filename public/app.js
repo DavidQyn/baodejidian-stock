@@ -178,9 +178,9 @@ const updated = () => `${D.at.getMonth() + 1} 月 ${D.at.getDate()} 日 ${clock(
 const inOut = () => (can(2) ? [btn('入库', 'in', { kind: 'primary' }), btn('出库', 'out')] : []);
 function draw() {
   if (!D) return;
-  const door = (D.me.role === 'admin' ? '/admin' : '/') + location.hash; // 网址跟着身份走，退出后回到对的登录口
+  let hash = location.hash; if (!pageOf(page) || !can(pageOf(page)[2])) { page = 'home'; subId = ''; hash = '#home'; } // 没权限的页面回到总览
+  const door = (D.me.role === 'admin' ? '/admin' : '/') + hash; // 网址跟着身份走，退出后回到对的登录口
   if (location.pathname + location.hash !== door) history.replaceState(null, '', door);
-  if (!pageOf(page) || !can(pageOf(page)[2])) page = 'home', subId = '';
   if (!$('#main') || shell.who !== `${D.me.id}/${D.me.role}/${D.me.name}`) shell();
   for (const a of $$('[data-nav]')) { const on = a.dataset.nav === page; a.classList.toggle('pf-m-current', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }
   document.title = pageOf(page)[1] + ' · 宝德机电库存管理';
@@ -274,7 +274,7 @@ const VIEW = {
   moves() {
     const d = (k, t) => `<div class="pf-v6-c-toolbar__item"><div class="pf-v6-c-input-group"><div class="pf-v6-c-input-group__item pf-m-box"><span class="pf-v6-c-input-group__text">${t}</span></div><div class="pf-v6-c-input-group__item"><span class="pf-v6-c-form-control"><input type="date" data-date="${k}" aria-label="${t}哪天" max="${D.today}" value="${LIST.moves[k]}"></span></div></div></div>`;
     if (M.rows === null) queueMicrotask(loadMoves);
-    return head(`每一笔入库、出库和盘点都在这里。记错了，点开单号可以冲销。${updated()}`, actions([...inOut(), btn('导出表格', 'moves-csv')]))
+    return head(`每一笔入库、出库和盘点都在这里。${can(2) ? '记错了，点开单号可以冲销。' : ''}${updated()}`, actions([...inOut(), btn('导出表格', 'moves-csv')]))
       + section(listBar('moves', '搜单号、物料、客户、批次', d('from', '从') + d('to', '到')) + `<div id="list">${TABLE.moves()}</div>`);
   },
   count() {

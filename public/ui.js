@@ -82,9 +82,9 @@ const actions = (...groups) => `<div class="pf-v6-c-action-list">${groups.filter
 const label = (text, color = '') => `<span class="pf-v6-c-label pf-m-compact ${color && 'pf-m-' + color}"><span class="pf-v6-c-label__content"><span class="pf-v6-c-label__text">${esc(text)}</span></span></span>`;
 const status = (text, kind) => `<span class="pf-v6-c-label pf-m-compact pf-m-${kind}"><span class="pf-v6-c-label__content"><span class="pf-v6-c-label__icon">${icon(kind)}</span><span class="pf-v6-c-label__text">${esc(text)}</span></span></span>`;
 const alertBox = (kind, title, html = '', acts = '') => `<div class="pf-v6-c-alert pf-m-${kind} pf-m-inline"><div class="pf-v6-c-alert__icon">${icon(kind)}</div><p class="pf-v6-c-alert__title"><span class="pf-v6-screen-reader">${SAY[kind]}</span>${esc(title)}</p>${html ? `<div class="pf-v6-c-alert__description"><p>${html}</p></div>` : ''}${acts ? `<div class="pf-v6-c-alert__action-group">${acts}</div>` : ''}</div>`;
-function toast(kind, text) {
+function toast(kind, text, say = SAY[kind]) {
   const li = document.createElement('li'); li.className = 'pf-v6-c-alert-group__item';
-  li.innerHTML = `<div class="pf-v6-c-alert pf-m-${kind}"><div class="pf-v6-c-alert__icon">${icon(kind)}</div><p class="pf-v6-c-alert__title"><span class="pf-v6-screen-reader">${SAY[kind]}</span>${esc(text)}</p><div class="pf-v6-c-alert__action">${iconBtn('close', '', '关掉提醒')}</div></div>`;
+  li.innerHTML = `<div class="pf-v6-c-alert pf-m-${kind}"><div class="pf-v6-c-alert__icon">${icon(kind)}</div><p class="pf-v6-c-alert__title"><span class="pf-v6-screen-reader">${say}</span>${esc(text)}</p><div class="pf-v6-c-alert__action">${iconBtn('close', '', '关掉提醒')}</div></div>`;
   $('button', li).onclick = () => li.remove();
   $('#toasts').append(li); setTimeout(() => li.remove(), kind === 'success' ? 6000 : 12000);
 }
