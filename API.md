@@ -1,6 +1,7 @@
 # 接口约定（页面 public/ 和后台 src/worker.js 之间）
 
-所有接口在 `/api/` 下，POST 只收 JSON，出错返回 `{error, field?, item?, otp?}`，`error` 是给人看的中文。401 = 没登录或登录过期，403 = 没权限。
+所有接口在 `/api/` 下，POST 只收 JSON，出错返回 `{error, field?, item?, otp?}`，`error` 是给人看的中文。401 = 没登录或登录过期，403 = 没权限；403 带 `need` 表示要先做一步：`pass` 换初始密码，`otp` 管理员开动态码，`sure` 用 `/api/confirm` 确认是本人。429 = 试太多次或请求太多。
+页面自己定时刷新的请求带 `X-Auto: 1`，不算有人在用。
 
 ## 密码
 原始密码从不离开浏览器。先 `POST /api/salt {name}` 得到 `{salt, iter}`（十六进制盐，任何用户名都会返回，不透露账号是否存在），
@@ -11,15 +12,17 @@
 - `GET /api/status` → `{setup, ready, locked, old}`。`setup` 还没有管理员；`ready:false` 部署时没设好密钥（PEPPER 至少 32 个字符、10 种不同字符；SETUP_CODE 至少 12 个，建好管理员后就不用了）；`locked` 主密钥和数据库对不上，这时除了下面的 `recover`，别的接口都回 503，也不写任何东西。
 - `POST /api/setup {code, name, pass:新钥匙}` → `{recovery}`：用 SETUP_CODE 建第一个管理员，建好即登录。`recovery` 是恢复码，只给这一次。
 - `POST /api/recover {recovery}`：`locked` 时用恢复码接上现在的 PEPPER。没有 `locked` 时要带 `{recovery, name, pass:新钥匙}`，重设这个管理员的密码，清掉动态码，退出所有设备。
-- `POST /api/recovery/new {pass:钥匙}` → `{recovery}`：管理员换一个恢复码，旧的作废。`POST /api/recovery/ok {}`：确认抄好了，不再提醒。
+- `POST /api/recovery/new {}`（要先确认本人） → `{recovery}`：管理员换一个恢复码，旧的作废。`POST /api/recovery/ok {}`：确认抄好了，不再提醒。
 - `POST /api/login {name, pass:钥匙, as:'staff'|'admin', otp?}`。两个入口：员工 `/`，管理员 `/admin`。管理员账号只能从管理员入口登录，反过来也不行。
   账号开了动态码时返回 401 `{error, otp:true}`，再带上 `otp`（6 位）提交一次。429 = 试太多次。
 - `POST /api/logout {}`
 - `POST /api/password {old:钥匙, pass:新钥匙}`：其他设备退出。
-- `POST /api/otp/new {pass:钥匙}` → `{secret, uri}`（Base32 和 otpauth:// 地址，供动态码 App 扫码）；`POST /api/otp/on {code}` 确认后生效；`POST /api/otp/off {pass:钥匙}`。
+- `GET /api/me` → `{id, name, role, otp, must, last:{ts, at}|null}`：`must` 要换初始密码，`last` 上次登录。
+- `POST /api/confirm {pass:钥匙, code?}`：确认是本人，10 分钟内有效；开了动态码要带 `code`。刚登录的不用。
+- `POST /api/otp/new {pass:钥匙, code?}` → `{secret, uri}`（Base32 和 otpauth:// 地址，供动态码 App 扫码）；`POST /api/otp/on {code}` 确认后生效；`POST /api/otp/off {pass:钥匙, code}`，管理员不能关。已经开着时，这两个都要带现在的动态码 `code`。
 
 ## 数据
-- `GET /api/data` → `{me:{id,name,role,otp}, today, kinds:{in:[],out:[]}, cats:[], items:[{id,code,name,spec,cat,unit,owner,loc,min,note,off,demo,qty}], demo, inToday, outToday, recent:[记录]}`
+- `GET /api/data?v=上次的v` → 没人改过就只回 `{same:true}`，否则 `{v, me:{id,name,role,otp}, today, kinds:{in:[],out:[]}, cats:[], items:[{id,code,name,spec,cat,unit,owner,loc,min,note,off,demo,qty}], demo, inToday, outToday, recent:[记录]}`
 - `GET /api/moves?item=&type=in|out|count|void&q=&from=&to=&before=` → `{rows:[记录], more}`，每次 100 条，`before` 传最后一条的 `id`。
   记录 = `{id,doc,no,type,kind,date,party,ref,person,note,user,ts,item,qty,after,batch,code,name,spec,unit,void_no,voided_by}`
 - `GET /api/items.csv`、`GET /api/moves.csv`（条件同上）
@@ -34,5 +37,5 @@
 ## 只有管理员
 - `GET /api/users` → `{users:[{id,name,role,off,otp}]}`；`POST /api/user {id?, name, role:'admin'|'staff'|'sales'|'viewer', pass?:新钥匙, off, otpReset?}`
 - `POST /api/cats {cats:[]}`；`POST /api/demo {}`；`POST /api/demo/clear {}`
-- `GET /api/audit` → `{rows:[{ts,user,ip,act,detail}]}`（最近 200 条安全记录）
+- `GET /api/audit?q=&before=` → `{rows:[{id,ts,user,ip,place,act,detail}], more}`，每次 100 条。
 - `GET /api/backup`（下载，文件是加密的，格式写在 `src/backup.js` 开头）；`POST /api/restore {backup:文件全文, recovery?}`：只能恢复到空库。备份来自别的系统时回 409 `{need:'recovery'}`，要带上那个系统的恢复码。
