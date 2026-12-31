@@ -65,6 +65,7 @@ test('带出的出库单不能单独冲销；作废送货单，数量和库存�
   const k = key(), v = { key: k, id: p.id, note: '客户改期' }; await Promise.all([staff.ok('/api/paper/void', v), staff.ok('/api/paper/void', v)]);
   assert.deepEqual(await left(), [10, 2.5]); assert.equal(await qty(1), 6); assert.equal((await staff.post('/api/paper/void', { ...v, key: key() })).s, 409);
   const x = await staff.ok('/api/paper?id=' + p.id); assert.equal(x.status, 'void'); assert.equal(x.void_note, '客户改期'); assert.equal(x.body.lines[0].qty, 4);
+  assert.deepEqual((await admin.ok('/api/order?id=1')).logs.map(l => l.act), ['送货单作废', '送货']);
 });
 test('8 个人同时开送货单，不会送超', async () => {
   const r = await Promise.all(Array.from({ length: 8 }, () => staff.post('/api/paper', ship(3, { post: false })))); assert.equal(r.filter(x => x.s === 200).length, 3); assert.ok(r.every(x => [200, 409].includes(x.s))); assert.deepEqual(await left(), [1, 2.5]);

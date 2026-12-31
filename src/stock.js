@@ -178,7 +178,7 @@ export const routes = {
     try { await d.batch(st); } catch (e) { if (isErr(e, 'guard')) throw new Bad('已经有物料了，不能再放示例数据', 409); throw e; } return {};
   }],
   'POST /api/demo/clear': ['admin', async ({ d, by }) => {
-    const mine = 'SELECT id FROM items WHERE demo=1', gone = `id IN(SELECT value FROM json_each(?)) AND id NOT IN(SELECT doc FROM lines)`;
+    const mine = 'SELECT id FROM items WHERE demo=1', gone = `id IN(SELECT value FROM json_each(?)) AND id NOT IN(SELECT doc FROM lines) AND id NOT IN(SELECT stock FROM papers WHERE stock IS NOT NULL)`; // 送货单还连着的出库单留下
     const ids = JSON.stringify((await d.all(`SELECT DISTINCT doc FROM lines WHERE item IN(${mine})`)).map(r => r.doc));
     await d.batch([d.q(`DELETE FROM lines WHERE item IN(${mine})`), d.q(`DELETE FROM docs WHERE void_of IS NOT NULL AND ${gone}`, ids), d.q(`DELETE FROM docs WHERE ${gone}`, ids), d.q('DELETE FROM items WHERE demo=1'), audit(d, by, '清掉示例数据')]); return {};
   }],

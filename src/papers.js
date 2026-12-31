@@ -114,6 +114,7 @@ async function delivery({ d, env, b, me, by }) {
     d.q('UPDATE order_lines SET sent=sent+(SELECT j.value->>1 FROM json_each(?1) j WHERE j.value->>0=order_lines.id) WHERE id IN (SELECT value->>0 FROM json_each(?1))', go),
     insert(d, { type: 'delivery', o, date, body, me, key, stockKey }),
     ...(post.length ? [d.q('UPDATE docs SET ref=(SELECT no FROM papers WHERE key=?) WHERE key=?', key, stockKey)] : []), // 出库单上写送货单号，两边好对
+    d.q("INSERT INTO order_logs(ord,act,note,user,ts) SELECT ord,'送货',no,user,ts FROM papers WHERE key=?", key),
     audit(d, by, '开送货单', o.no),
   ];
   try { await d.batch(st); } catch (e) {
@@ -134,7 +135,8 @@ async function cancel({ d, env, b, me, by }) {
   if (x.type === 'delivery') {
     const go = JSON.stringify(JSON.parse(await open(env, 'papers.body', x.body_x)).lines.map(l => [l.line, Math.round(l.qty * 1000)]));
     st.push(d.guard('(SELECT count(*) FROM json_each(?) j JOIN order_lines l ON l.id=j.value->>0 WHERE l.ord=? AND l.sent>=j.value->>1)=json_array_length(?)', go, x.ord, go),
-      d.q('UPDATE order_lines SET sent=sent-(SELECT j.value->>1 FROM json_each(?1) j WHERE j.value->>0=order_lines.id) WHERE id IN (SELECT value->>0 FROM json_each(?1))', go));
+      d.q('UPDATE order_lines SET sent=sent-(SELECT j.value->>1 FROM json_each(?1) j WHERE j.value->>0=order_lines.id) WHERE id IN (SELECT value->>0 FROM json_each(?1))', go),
+      d.q("INSERT INTO order_logs(ord,act,note,user,ts) VALUES(?,'送货单作废',?,?,?)", x.ord, x.no, me.name, Date.now()));
     // 出库单也冲销，货退回库存
     const doc = x.stock && await d.one('SELECT d.id,d.party,d.ref,EXISTS(SELECT 1 FROM docs v WHERE v.void_of=d.id) off FROM docs d WHERE d.id=?', x.stock);
     if (doc && !doc.off) {
@@ -217,9 +219,9 @@ export const routes = {
 
 /* ---------- 通知 ---------- */
 export async function notices(d, me, env) {
-  if (!has(me, 'admin') || !await d.one("SELECT 1 x FROM papers WHERE demo=0 AND type='contract' LIMIT 1")) return [];
+  if (!has(me, 'admin') || !await d.one("SELECT 1 x FROM papers WHERE demo=0 LIMIT 1")) return [];
   const s = await settings(d, env), out = [];
-  if (s.sample) out.push({ id: 'papers-sample', level: 'warning', title: '合同条款还是示例', text: '开出的合同上会印“示例条款，请先让公司确认”。', hash: '#papers' });
+  if (s.sample && await d.one("SELECT 1 x FROM papers WHERE demo=0 AND type='contract' LIMIT 1")) out.push({ id: 'papers-sample', level: 'warning', title: '合同条款还是示例', text: '开出的合同上会印“示例条款，请先让公司确认”。', hash: '#papers' });
   if (!s.company.name) out.push({ id: 'papers-company', level: 'info', title: '公司资料还没填', text: '合同和送货单上会印“待填”。', hash: '#papers' });
   return out;
 }
