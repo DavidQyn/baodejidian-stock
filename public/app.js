@@ -224,7 +224,7 @@ const ROWS = {
 };
 const countOf = list => {
   if (list === 'moves') return M.rows === null ? '' : pager('moves', LIST.moves, M.rows.length, false, M.more) || `<span>共 ${M.rows.length} 条</span>`;
-  const n = ROWS[list]().length; return pager(list, LIST[list], n) || `<span>共 ${n} 种</span>`;
+  const n = ROWS[list]().length; return pager(list, LIST[list], n) || `<span>共 ${n} ${LIST[list].unit || '种'}</span>`;
 };
 const listBar = (list, find, extra) => toolbar(list, { find, q: LIST[list].q, filters: FILTERS[list](), extra, chips: chipsOf(list), count: countOf(list) });
 // 只重画列表、条件和数量，搜索框不动，打拼音时不会断
@@ -679,7 +679,7 @@ const ACT = {
   restore: () => confirmBox('用这份备份恢复？', `会把 ${esc(pickedBackup.name)} 里的内容放进来。完成后可能要重新登录。`, '恢复', async () => { await call('/api/restore', { backup: pickedBackup.data }); pickedBackup = users = audit = M.rows = null; await start(); toast('success', '恢复好了，请核对一下库存'); }),
 };
 const closeIf = b => { const L = top1(); if (L && L.el.contains(b)) close(L); };
-const clearList = list => Object.assign(LIST[list], { q: '', page: 1 }, list === 'moves' ? { type: '', from: '', to: '' } : { cat: '' }, list === 'items' ? { st: '' } : {});
+const clearList = list => Object.assign(LIST[list], { q: '', page: 1 }, list === 'moves' ? { type: '', from: '', to: '' } : LIST[list].reset || { cat: '' }, list === 'items' ? { st: '' } : {});
 async function turnPage(list, n) {
   const s = LIST[list]; if (list === 'moves') while (M.more && M.rows.length < n * s.per) { const had = M.rows.length; await loadMoves(true); if (M.rows.length === had) break; }
   s.page = n; if (list === 'audit') draw(); else redraw(list);
