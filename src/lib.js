@@ -63,6 +63,8 @@ export const db = env => ({
 });
 export const isErr = (e, s) => String(e && e.message).includes(s) || String(e?.cause?.message ?? '').includes(s);
 export const audit = (d, who, act, detail = '') => d.q('INSERT INTO audit(ts,user,ip,place,act,detail) VALUES(?,?,?,?,?,?)', Date.now(), who.name || '', who.ip || '', who.place || '', act, String(detail).slice(0, 300));
+// 要让管理员马上知道的事，在通知里放 7 天。同一件事、同一个人，一天只记一次。返回两句放进 batch 的话
+export const alarm = (d, kind, user, name = '', note = '') => d.q('INSERT INTO alerts(kind,user,day,ts,name,note) VALUES(?,?,?,?,?,?) ON CONFLICT DO NOTHING', kind, user, today(), Date.now(), name, note);
 // 单号：前缀 + 日期 + 三位流水，在数据库里算，几个人同时开单也不会重号
 export const NO = (table, col = 'no') => `(SELECT ? || printf('%03d', COALESCE(MAX(CAST(substr(${col}, 12) AS INTEGER)), 0) + 1) FROM ${table} WHERE ${col} LIKE ? || '%')`;
 export const noPrefix = (two, date) => two + date.replaceAll('-', '') + '-';

@@ -33,7 +33,7 @@ test('换一把主密钥重新打开', async t => {
     const old = new two.Client(), c = new two.Client(); assert.equal((await old.login('老板', PASS, 'admin', codeAt(admin.secret, 1))).s, 200);
     assert.equal((await c.post('/api/recover', { recovery: code, name: 'staff', pass: c.fresh('staff', 'new password 1') })).s, 404);
     await c.ok('/api/recover', { recovery: code, name: '老板', pass: c.fresh('老板', 'new password 1') }); assert.equal((await old.get('/api/data')).s, 401);
-    assert.equal((await c.login('老板', PASS, 'admin')).s, 401); assert.equal((await c.login('老板', 'new password 1', 'admin')).s, 200); assert.equal((await c.get('/api/data')).o.need, 'otp'); await c.otp('老板', 'new password 1'); last = c;
+    assert.equal((await c.login('老板', PASS, 'admin')).s, 401); assert.equal((await c.login('老板', 'new password 1', 'admin')).s, 200); assert.equal((await c.get('/api/data')).o.need, 'otp'); await c.otp('老板', 'new password 1'); last = c; const n = (await c.ok('/api/notices')).rows.map(x => x.id); assert.ok(n.includes('recovery') && n.some(x => x.startsWith('alert:recover')) && n.some(x => x.startsWith('alert:rewrap')), n.join());
   });
   await t.test('两个客户的密文对调，会报错，不会显示成别人的', async () => {
     const f = readBackup(await last.ok('/api/backup'), code), t = f.parts.find(p => p.table === 'customers'), i = t.cols.indexOf('phone_x');

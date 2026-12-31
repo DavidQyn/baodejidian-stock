@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // 合同和送货单。开出去以后内容不能改，只能作废。送货单会同时改订单的已送数量，也可以同时开出库单
-import { Bad, NO, audit, cents, day, has, intId, isErr, keyOf, like, list, milli, noPrefix, text, today } from './lib.js';
+import { Bad, alarm, NO, audit, cents, day, has, intId, isErr, keyOf, like, list, milli, noPrefix, text, today } from './lib.js';
 import { open, seal } from './vault.js';
 import { explain, postStmts } from './stock.js';
 
@@ -193,8 +193,8 @@ export const routes = {
   'GET /api/paper/settings': ['admin', async ({ d, env }) => settings(d, env)],
   'POST /api/paper/company': ['admin', async ({ d, env, b, by }) => {
     const c = Object.fromEntries(Object.entries(COMPANY).map(([k, [t, n]]) => [k, text(b[k], t, n, false, k)]));
-    await d.batch([d.q("INSERT INTO meta(k,v) VALUES('paper_company',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", await seal(env, 'meta.paper_company', JSON.stringify(c), '')), audit(d, by, '修改公司资料')]); return {};
-  }],
+    await d.batch([d.q("INSERT INTO meta(k,v) VALUES('paper_company',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", await seal(env, 'meta.paper_company', JSON.stringify(c), '')), audit(d, by, '修改公司资料'), alarm(d, 'company', 0, '', by.name)]); return {};
+  }, { sure: true }],
   'POST /api/paper/terms': ['admin', async ({ d, b, by }) => {
     const t = { pay: para(b.pay, '付款方式', 500, 'pay'), terms: para(b.terms, '其他条款', 5000, 'terms'), ok: b.ok === true };
     if (t.ok && same(t)) throw new Bad('现在还是示例原文，请先改成公司自己的条款', 400, { field: 'terms' });

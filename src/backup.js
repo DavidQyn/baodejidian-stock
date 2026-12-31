@@ -22,6 +22,7 @@ async function* dump(d, env, raw, tables) {
       if (!r.n) break; last = r.id; yield await part(`{"table":"${t}","cols":${JSON.stringify(c)},"rows":${r.s}}`);
     }
   }
+  await d.run("INSERT INTO meta(k,v) VALUES('backup_at',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", String(at)); // 走到这里才算下载过，中途断了不算
   yield await part(JSON.stringify({ end: true }));
 }
 async function read(text, env, raw, code) {
@@ -35,7 +36,7 @@ async function read(text, env, raw, code) {
   if (!parts.pop()?.end) throw bad(); return { parts, next };
 }
 export const backupRoutes = tables => ({
-  'GET /api/backup': ['admin', async ({ d, by, env, raw }) => { await d.batch([audit(d, by, '下载备份'), d.q("INSERT INTO meta(k,v) VALUES('backup_at',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", String(Date.now()))]); return download(`库存备份-${today()}.kucun`, 'application/octet-stream', streamText(dump(d, env, raw, tables))); }, { sure: true }],
+  'GET /api/backup': ['admin', async ({ d, by, env, raw }) => { await audit(d, by, '下载备份').run(); return download(`库存备份-${today()}.kucun`, 'application/octet-stream', streamText(dump(d, env, raw, tables))); }, { sure: true }],
   'POST /api/restore': ['admin', async ({ d, b, by, env, raw }) => {
     const { parts, next } = await read(b.backup, env, raw, b.recovery), used = 'SELECT 1 x WHERE ' + tables.map(t => `EXISTS(SELECT 1 FROM ${t})`).join(' OR ');
     const st = [d.guard(`NOT EXISTS(${used})`)], n = {}, check = [], known = {};
@@ -62,6 +63,6 @@ export const backupRoutes = tables => ({
 // 有真数据、又超过 7 天没下载备份，提醒管理员
 export async function notices(d, me) {
   if (!has(me, 'admin')) return []; const old = Date.now() - 7 * 864e5;
-  const r = await d.one("SELECT (SELECT v FROM meta WHERE k='backup_at') at, EXISTS(SELECT 1 FROM docs WHERE demo=0 AND ts<?) used", old); if (!r.used || Number(r.at) > old) return [];
+  const r = await d.one("SELECT (SELECT v FROM meta WHERE k='backup_at') at, EXISTS(SELECT 1 FROM lines l JOIN items i ON i.id=l.item JOIN docs x ON x.id=l.doc WHERE i.demo=0 AND x.ts<?1) OR EXISTS(SELECT 1 FROM customers WHERE demo=0 AND ts<?1) OR EXISTS(SELECT 1 FROM orders WHERE demo=0 AND ts<?1) used", old); if (!r.used || Number(r.at) > old) return [];
   return [{ id: `backup-${r.at || 'never'}`, level: 'warning', title: r.at ? '超过 7 天没下载备份' : '还没下载过备份', text: '建议每周下载一份，存到自己的电脑上。', hash: '#backup' }];
 }

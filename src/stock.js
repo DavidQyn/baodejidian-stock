@@ -37,6 +37,7 @@ export const cats = async d => { const r = await d.one("SELECT v FROM meta WHERE
 const FROM = `FROM lines l JOIN docs d ON d.id=l.doc JOIN items i ON i.id=l.item LEFT JOIN docs v ON v.void_of=d.id LEFT JOIN docs o ON o.id=d.void_of`;
 const MOVES = `SELECT l.id, d.id doc, d.no, d.type, d.kind, d.date, d.party, d.ref, d.person, d.note, d.user, d.ts, l.item, l.qty, l.after, l.batch, i.code, i.name, i.spec, i.unit, o.no void_no, v.no voided_by ${FROM}`;
 const moveOut = r => ({ ...r, qty: r.qty / 1000, after: r.after / 1000 });
+const NEAR = 3000;
 function where(p) {
   const w = ['1'], a = [];
   if (p.get('item')) { w.push('l.item=?'); a.push(Number(p.get('item')) || 0); }
@@ -67,7 +68,7 @@ export async function explain(d, e, key, lines) {
   if (isErr(e, 'docs.key')) return new Again((await done(d, key)).no);
   if (isErr(e, 'docs.void_of')) return new Bad('这张单已经冲销过了', 409);
   if (isErr(e, 'PAPER_STOCK')) return new Bad('这张出库单是送货单带出来的，请到“单据”里作废那张送货单，库存会一起退回', 409);
-  const s = ['STOCK_OFF', 'STOCK_BOOK', 'STOCK_SHORT', 'FOREIGN KEY'].find(x => isErr(e, x)); if (!s) return e;
+  const s = ['STOCK_OFF', 'STOCK_BOOK', 'STOCK_SHORT', 'FOREIGN KEY', 'lines.after'].find(x => isErr(e, x)); if (!s) return e;
   const now = new Map((await d.all('SELECT id,name,unit,qty,off FROM items WHERE id IN (SELECT value FROM json_each(?))', JSON.stringify([...new Set(lines.map(l => l.item))]))).map(i => [i.id, i])), sum = new Map();
   for (const l of lines) {
     const i = now.get(l.item); if (!i) return new Bad('有物料找不到了，请刷新页面', 409, { item: l.item });
@@ -102,8 +103,10 @@ export const routes = {
   }],
   'GET /api/moves': ['stock', async ({ d, url }) => {
     const [w, a] = where(url.searchParams), before = Number(url.searchParams.get('before')) || 0;
-    const rows = await d.all(`${MOVES} WHERE ${w} ${before ? 'AND l.id<?' : ''} ORDER BY l.id DESC LIMIT 101`, ...a, ...(before ? [before] : []));
-    return { rows: rows.slice(0, 100).map(moveOut), more: rows.length > 100 };
+    // 搜文字要一条一条看。没限定物料和日期时，先只看最近 3000 条，要搜更早的再传 all=1
+    const p = url.searchParams, near = (p.get('q') || '').trim() && !['item', 'from', 'to', 'all'].some(k => p.get(k)), top = near ? (await d.one('SELECT max(id) n FROM lines')).n || 0 : 0;
+    const rows = await d.all(`${MOVES} WHERE ${w} ${near ? `AND l.id>${top - NEAR}` : ''} ${before ? 'AND l.id<?' : ''} ORDER BY l.id DESC LIMIT 101`, ...a, ...(before ? [before] : []));
+    return { rows: rows.slice(0, 100).map(moveOut), more: rows.length > 100, near: top > NEAR };
   }],
   'POST /api/item': ['stock.w', async ({ d, b }) => {
     const x = readItem(b), v = COLS.map(k => x[k]);

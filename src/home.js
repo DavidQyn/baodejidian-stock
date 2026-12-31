@@ -15,7 +15,7 @@ export const routes = {
     }
     if (has(me, 'crm')) ask.enquiries = d.q("SELECT status, count(*) n FROM enquiries WHERE status IN ('new','quoting','quoted') GROUP BY status");
     // 单价按分、数量按千分之一存。没填单价的行单独数出来，免得把合计当成全部
-    if (has(me, 'money')) ask.money = d.q("SELECT count(l.id) n, COALESCE(sum(l.price IS NULL),0) blank, COALESCE(sum(l.price*l.qty),0)/1000 sum FROM order_lines l JOIN orders o ON o.id=l.ord WHERE o.status='open'");
+    if (has(me, 'money')) ask.money = d.q("SELECT count(l.id) n, COALESCE(sum(l.price IS NULL),0) blank, total(l.price*l.qty)/1000 sum FROM order_lines l JOIN orders o ON o.id=l.ord WHERE o.status='open'");
     const keys = Object.keys(ask), res = await d.batch(Object.values(ask)), r = Object.fromEntries(keys.map((k, i) => [k, res[i].results]));
     const by = new Map(r.docs.map(x => [x.date, x])), out = { today: t, days: Array.from({ length: DAYS }, (_, i) => { const date = today(now - (DAYS - 1 - i) * DAY), x = by.get(date); return { date, in: x?.i || 0, out: x?.o || 0 }; }) };
     if (r.orders) out.orders = { ...r.orders[0], next: r.next };

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // 客户、询价、图纸。联系方式、询价内容、跟进记录和图纸文件都加密后再存
-import { Bad, NO, audit, cents, day, has, intId, isErr, keyOf, like, noPrefix, text, today } from './lib.js';
+import { Bad, alarm, NO, audit, cents, day, has, intId, isErr, keyOf, like, noPrefix, text, today } from './lib.js';
 import { open, openBytes, seal, sealBytes } from './vault.js';
 
 export const schema = [['crm-1', [
@@ -97,9 +97,9 @@ export const routes = {
     }
   }],
   // 名单里要按联系人、电话找人时，一次读 100 个客户的
-  'GET /api/contacts': ['crm', async ({ d, env, url, by }) => {
+  'GET /api/contacts': ['crm', async ({ d, env, url, by, me }) => {
     // 一次读全部联系方式，每人每天记一条
-    if (!Number(url.searchParams.get('after'))) await d.run("INSERT INTO audit(ts,user,ip,place,act,detail) SELECT ?1,?2,?3,?4,'读取全部客户联系方式','' WHERE NOT EXISTS(SELECT 1 FROM audit WHERE id>(SELECT max(id) FROM audit)-2000 AND user=?2 AND act='读取全部客户联系方式' AND ts>=?5)", Date.now(), by.name, by.ip, by.place, Date.parse(today() + 'T00:00:00+08:00'));
+    if (!Number(url.searchParams.get('after')) && (await alarm(d, 'contacts', me.id).run()).meta.changes) await audit(d, by, '读取全部客户联系方式').run();
     const rows = await d.all('SELECT id, key, contact_x, phone_x FROM customers WHERE id>? ORDER BY id LIMIT 101', Number(url.searchParams.get('after')) || 0), some = rows.slice(0, 100);
     return { rows: await Promise.all(some.map(async c => ({ id: c.id, contact: await open(env, 'customers.contact', c.contact_x, c.key), phone: await open(env, 'customers.phone', c.phone_x, c.key) }))), more: rows.length > 100 };
   }],

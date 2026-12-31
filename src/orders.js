@@ -152,7 +152,7 @@ export const routes = {
   }],
   'POST /api/order': ['crm', ({ d, b, me }) => (b.id == null ? create(d, b, me) : edit(d, b, me))],
   'POST /api/order/status': ['crm', async ({ d, b, me }) => {
-    const id = intId(b.id), act = TURN[`${b.from}>${b.to}`]; if (!act) throw new Bad('订单状态不对，请刷新页面');
+    const id = intId(b.id), act = typeof b.from === 'string' && typeof b.to === 'string' && TURN[`${b.from}>${b.to}`]; if (!act) throw new Bad('订单状态不对，请刷新页面');
     const note = text(b.note, '原因', 300, b.to === 'cancel', 'note');
     try { await d.batch([d.guard('(SELECT status FROM orders WHERE id=?)=?', id, b.from), d.q('UPDATE orders SET status=? WHERE id=? AND status=?', b.to, id, b.from), log(d, id, act, note, me)]); } catch (e) {
       if (!isErr(e, 'guard')) throw e;
@@ -162,7 +162,7 @@ export const routes = {
     return {};
   }],
   'POST /api/order/step': ['order.w', async ({ d, b, me }) => {
-    const id = intId(b.id), act = MOVE[`${b.from}>${b.to}`]; if (!act) throw new Bad('工序状态不对，请刷新页面');
+    const id = intId(b.id), act = typeof b.from === 'string' && typeof b.to === 'string' && MOVE[`${b.from}>${b.to}`]; if (!act) throw new Bad('工序状态不对，请刷新页面');
     try {
       await d.batch([d.guard("EXISTS(SELECT 1 FROM order_steps s JOIN orders o ON o.id=s.ord WHERE s.id=? AND s.status=? AND o.status='open')", id, b.from), d.q('UPDATE order_steps SET status=?, ts=? WHERE id=? AND status=?', b.to, Date.now(), id, b.from),
         d.q('INSERT INTO order_logs(ord,act,note,user,ts) SELECT ord,?,name,?,? FROM order_steps WHERE id=?', act, me.name, Date.now(), id)]);
