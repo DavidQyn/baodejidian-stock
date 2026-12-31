@@ -61,8 +61,13 @@ test('图纸：分块传、版本往后排、下载一字不差、坏的和不�
   assert.equal((await raw(sales, k, 0, 'abd')).status, 409); assert.equal((await raw(sales, k, 0, 'abc', { Origin: 'https://evil.example' })).status, 403); assert.equal((await raw(sales, k, 0, 'abc', { 'Content-Type': 'text/plain' })).status, 415);
   assert.equal((await raw(sales, k, 0, Buffer.alloc(PART + 1))).status, 413); assert.equal((await raw(staff, k, 0, 'abc')).status, 403); assert.equal((await raw(admin, k, 0, 'abc')).status, 409); // 别人的上传不能插手
   assert.equal((await raw(sales, k, 0, 'abc')).status, 200); const f = await Promise.all([1, 2].map(() => sales.ok('/api/drawing/finish', { key: k }))); assert.deepEqual(f[0], f[1]);
+  const c = { key: key(), customer: cust, name: 'c.pdf', size: 3, hashes: [sha(Buffer.from('abc'))], no: 'T-03' }; await sales.ok('/api/drawing/start', c); await raw(sales, c.key, 0, 'abc'); await sales.ok('/api/drawing/cancel', { key: c.key }); assert.equal((await sales.post('/api/drawing/finish', { key: c.key })).s, 409);
   const again = await sales.post('/api/drawing/start', { key: key(), customer: cust, drawing: f[0].drawing, name: 'a.pdf', size: 3, hashes: [sha(Buffer.from('abc'))] }); assert.equal(again.s, 409); assert.match(again.o.error, /一模一样/);
   assert.equal((await sales.post('/api/drawing/delete', { id: f[0].drawing })).s, 403); await admin.ok('/api/drawing/delete', { id: f[0].drawing }); assert.equal((await sales.ok('/api/customer?id=' + cust)).space.used, a.length + 10);
+});
+test('通知：过期的跟进、放了一天的新询价，只给能看的人', async () => {
+  const { id } = await sales.ok('/api/enquiry', { key: key(), customer: cust, title: '示例过期', next: today(-2) }), get = async c => (await c.ok('/api/notices')).rows.filter(n => n.id.startsWith('crm-'));
+  assert.ok((await get(sales)).some(n => n.level === 'danger' && n.hash === '#enquiries/' + id)); assert.equal((await get(staff)).length, 0);
 });
 test('备份里没有图纸文件和明文；恢复后图纸标明没有文件', async () => {
   backup = await admin.ok('/api/backup.json'); const s = JSON.stringify(backup); for (const x of ['示例联系人', '000-0000', '打过电话', '示例.pdf']) assert.ok(!s.includes(x), x); assert.ok(!backup.tables.drawing_chunks && !backup.tables.uploads); assert.ok(s.length < 60000);

@@ -214,7 +214,7 @@ function crmStatusForm(s) {
   formModal(t, (s === 'quoted' && can('money') ? field('amount', '报价金额（元）', { value: e.amount ?? '', attrs: 'inputmode="decimal" autocomplete="off"', help: '还没定可以先不填。' }) : '')
     + (over ? '' : field('next', '下次跟进', { type: 'date', value: e.next > D.today ? e.next : '', attrs: `min="${D.today}"`, help: '到那天会提醒。不填就不提醒。' })) + field('note', s === 'lost' ? '为什么没成' : '说明', { area: 1, attrs: 'maxlength="1000" rows="3"', help: '会记进跟进记录，可以不填。' }), '保存', async (v, f, L) => {
     await call('/api/enquiry/status', { id: e.id, from, status: s, ...v, ...(v.amount === undefined ? {} : { amount: num(v.amount) }) }); DONE(L, `已改成“${CRM_ST[s][0]}”`); crmLoad();
-  }, { desc: `${CRM_ST[from][0]} 改成 ${CRM_ST[s][0]}`, check: v => ({ amount: crmBadMoney(v.amount) }) });
+  }, { desc: `从“${CRM_ST[from][0]}”改成“${CRM_ST[s][0]}”`, check: v => ({ amount: crmBadMoney(v.amount) }) });
 }
 
 /* ---------- 图纸 ---------- */
@@ -328,7 +328,7 @@ async function crmSend(L) {
     if (!L.el.isConnected) return; crmFiles(L);
   }
   L.busy = false; busy(b, false); no.dataset.act = 'close'; no.firstElementChild.textContent = '关闭'; const left = U.files.filter(x => x.st !== 'success').length; L.dirty = false;
-  if (!left) { close(L); toast('success', `${U.files.length} 个文件都传好了`); } else $('.' + B + '__text', b).textContent = `重传没成功的 ${left} 个`;
+  if (!left) { close(L); toast('success', U.files.length > 1 ? `${U.files.length} 个文件都传好了` : '传好了'); } else $('.' + B + '__text', b).textContent = `重传没成功的 ${left} 个`;
 }
 document.addEventListener('change', e => { if (e.target.matches('[data-crm-file]')) { const L = top1(); crmAdd(L, [...e.target.files]); e.target.value = ''; } });
 document.addEventListener('input', e => { const t = e.target, k = t.dataset?.crmUp; if (!k) return; const U = top1().U, x = U.files[t.dataset.i]; x[k] = t.value; if (k === 'no') $(`[data-hint="${t.dataset.i}"]`).textContent = crmHint(U, x) ? '，' + crmHint(U, x) : ''; });

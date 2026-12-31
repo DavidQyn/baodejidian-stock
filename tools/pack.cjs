@@ -28,7 +28,7 @@ const files = [
 
 // 这些样式名是脚本里拼出来的，扫描时看不到，要留着
 const KEEP = [/^pf-m-(success|danger|warning|info|green|blue|purple|orange|red|primary|secondary|link|plain|control|block|inline|sm|md|lg|xl|2xl|3xl|error|indeterminate)$/,
-  /^pf-m-(expanded|collapsed|selected|in-progress|first|prev|next|last)$/, /^pf-m-grid-(md|lg|xl)$/, /^pf-v6-c-(button|wizard|notification-drawer|progress|progress-stepper)__/, /hamburger-icon/, /^pf-v6-u-text-color-status-(success|danger)$/];
+  /^pf-m-(expanded|collapsed|selected|in-progress|first|prev|next|last)$/, /^pf-m-grid-(md|lg|xl)$/, /^pf-v6-c-(button|wizard|notification-drawer|progress|progress-stepper|multiple-file-upload|expandable-section|data-list)__/, /hamburger-icon/, /^pf-v6-u-text-color-status-(success|danger)$/];
 
 const NOTICE = `/*!
  * PatternFly ${version}  https://www.patternfly.org  只保留了本页用到的部分，由 tools/pack.cjs 生成，不要手改
