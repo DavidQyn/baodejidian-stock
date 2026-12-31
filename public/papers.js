@@ -32,6 +32,9 @@ async function loadPapers() {
   catch (e) { if (n !== paperSeq || !D) return; PA.rows ??= []; toast('danger', e.message); }
   if (page === 'papers' && !subId) redraw('papers');
 }
+// 别人可能也在开单：回到列表、定时更新时都重新读一次
+const paperFresh = () => { if (D && page === 'papers' && !subId && PA.rows) loadPapers(); };
+ON_LOAD.push(paperFresh); addEventListener('hashchange', paperFresh);
 async function loadPaperSet() { try { PA.set = await call('/api/paper/settings'); if (page === 'papers' && !subId && D && !layers.length) draw(); } catch { /* 只是少一条提醒 */ } }
 function paperTips() {
   if (!can('admin') || !PA.set) return ''; const s = PA.set, out = [];
@@ -40,13 +43,13 @@ function paperTips() {
   return out.length ? section(stack(...out)) : '';
 }
 VIEW.papers = () => {
-  if (subId) return paperPage();
+  if (subId) return paperPage(); PA.one = null;
   if (PA.tab === 'contract' && !mayDeal()) PA.tab = 'delivery';
   if (!PA.rows) queueMicrotask(loadPapers); if (can('admin') && !PA.set) queueMicrotask(loadPaperSet);
   const tabs = ['delivery', mayDeal() && 'contract'].filter(Boolean);
   return head('从订单直接开。开出去以后不能改，开错了就作废，再重新开一张。', actions([btn('开送货单', 'paper-new', { kind: PA.tab === 'delivery' ? 'primary' : 'secondary', data: { type: 'delivery' } }), mayDeal() ? btn('开合同', 'paper-new', { kind: PA.tab === 'contract' ? 'primary' : 'secondary', data: { type: 'contract' } }) : '', can('admin') ? menuToggle('更多操作', 'papers') : ''])) + paperTips()
     + section(`<div class="pf-v6-c-tabs" role="region" aria-label="单据类型"><ul class="pf-v6-c-tabs__list" role="tablist" aria-label="单据类型">${tabs.map(t => `<li class="pf-v6-c-tabs__item ${t === PA.tab ? 'pf-m-current' : ''}" role="presentation"><button type="button" class="pf-v6-c-tabs__link" role="tab" id="papers-${t}" aria-controls="papers-panel" aria-selected="${t === PA.tab}" ${t === PA.tab ? '' : 'tabindex="-1"'} data-act="paper-tab" data-type="${t}"><span class="pf-v6-c-tabs__item-text">${PAPER[t]}</span></button></li>`).join('')}</ul></div>
-    <section class="pf-v6-c-tab-content" id="papers-panel" role="tabpanel" aria-labelledby="papers-${PA.tab}" tabindex="0">${listBar('papers', '搜单号、客户、订单')}<div id="list">${TABLE.papers()}</div></section>`);
+    <section class="pf-v6-c-tab-content" id="papers-panel" role="tabpanel" aria-labelledby="papers-${PA.tab}" tabindex="0"><div class="pf-v6-c-tab-content__body pf-m-padding">${listBar('papers', '搜单号、客户、订单')}<div id="list">${TABLE.papers()}</div></div></section>`);
 };
 document.addEventListener('keydown', e => {
   const t = e.target; if (!t.matches?.('[data-act="paper-tab"]') || !['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
@@ -67,7 +70,7 @@ function paperPage() {
     + section(stack(dead ? alertBox('warning', '这张单已经作废', `${esc(p.void_note)}。${esc(p.void_user)}，${stamp(p.void_ts)}`) : '',
       b.sample && !dead ? alertBox('warning', '示例条款，请先让公司确认', '这份合同用的还是示例条款，先不要签。请管理员换成公司自己的条款后，作废这份，重新开一份。') : '',
       b.customer.hidden ? alertBox('info', '收货人和电话没有显示', '联系方式只有业务和管理员能看到。打印后可以手写，或者请业务来打印。') : '',
-      card('开单信息', describe([['订单', paperOrder(p)], ['日期', esc(p.date)], ['出库单', p.stock_no ? link(p.stock_no, 'doc', { no: p.stock_no }) : ''], ['开单人', `${esc(p.user)}，${stamp(p.ts)}`]], 'pf-m-2-col pf-m-4-col-on-lg')),
+      card('开单信息', describe([['订单', paperOrder(p)], ['日期', esc(p.date)], ['出库单', p.stock_no ? link(p.stock_no, 'doc', { no: p.stock_no }) : ''], ['开单人', `${esc(p.user)}，${stamp(p.ts)}`]], 'pf-m-2-col pf-m-3-col-on-lg')),
       paperSheet(p)));
 }
 async function loadPaper() {
@@ -82,7 +85,7 @@ function paperSheet(p) {
   const lines = s => esc(s).replace(/\n/g, '<br>');
   return `<article class="paper" aria-label="${PAPER[p.type]}预览" tabindex="0">
     ${p.status === 'void' ? '<p class="paper-mark">已作废</p>' : ''}${b.sample ? '<p class="paper-mark">示例条款，请先让公司确认</p>' : ''}
-    <header>${deal ? '' : `<p class="paper-from">${todo(c.name)}</p>`}<h2>${PAPER[p.type]}</h2></header>
+    <header>${deal ? '' : `<p class="paper-from">${esc(c.name) || '（公司名称待填）'}</p>`}<h2>${PAPER[p.type]}</h2></header>
     ${dl([[deal ? '合同编号' : '送货单号', esc(p.no)], [deal ? '签订日期' : '送货日期', esc(p.date)], ['订单号', esc(b.order.no)], ...(b.order.ref ? [['客户订单号', esc(b.order.ref)]] : [])])}
     <div class="paper-two">${deal
       ? `<section><h3>供方</h3>${dl([['名称', todo(c.name)], ['地址', todo(c.address)], ['电话', todo(c.phone)], ['税号', todo(c.tax)], ['开户行和账号', todo(c.bank)]])}</section><section><h3>需方</h3>${dl([['名称', esc(u.name)], ['地址', blank(u.address)], ['联系人', blank(u.contact)], ['电话', blank(u.phone)]])}</section>`
@@ -125,7 +128,7 @@ const PW = {
     [field('pay', '付款方式', { need: 1, area: 1, value: W.pay, attrs: 'rows="2" maxlength="500"' }), 'pf-m-12-col'], [field('terms', '其他条款', { need: 1, area: 1, value: W.terms, attrs: 'rows="9" maxlength="5000"', help: '横线是要填的地方。这里改的只影响这一份合同。' }), 'pf-m-12-col'],
   ])}</form>`), L => validate($('form', L.el), v => ({ date: v.date > D.today && '不能晚于今天', due: v.due < v.date && '不能早于签订日期' }))],
   ['核对', W => stack(W.info.sample ? alertBox('warning', '示例条款，请先让公司确认', '合同上会印这句话。') : '', W.info.missing.length ? alertBox('info', '公司资料没填全', `合同上会印“待填”的有：${W.info.missing.map(esc).join('、')}。请管理员在“更多操作”里填。`) : '',
-    describe([['客户', esc(W.info.order.customer_name)], ['订单', esc(W.info.order.no)], ['签订日期', esc(W.date)], ['交货日期', esc(W.due)]], 'pf-m-2-col pf-m-4-col-on-lg'),
+    describe([['客户', esc(W.info.order.customer_name)], ['订单', esc(W.info.order.no)], ['签订日期', esc(W.date)], ['交货日期', esc(W.due)]], 'pf-m-2-col pf-m-3-col-on-lg'),
     table('合同内容', [{ t: '产品', c: pwPart }, { t: '数量', c: l => amount(l.qty, l.unit) }, { t: '单价', c: l => paperYuan(l.price) }, { t: '金额', c: l => paperYuan(l.amount) }], W.info.lines),
     describe([['合计', `<strong>${paperYuan(W.info.total)}</strong>`], ['大写', esc(W.info.capital)], ['付款方式', esc(W.pay).replace(/\n/g, '<br>')], ['其他条款', esc(W.terms).replace(/\n/g, '<br>')]], ''))]],
   delivery: [pwPick, ['填数量', W => stack(table('这次送多少', [
