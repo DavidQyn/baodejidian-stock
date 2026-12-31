@@ -39,3 +39,18 @@ main[tabindex="-1"]:focus { outline: none; }
 /* 窄屏上表格一行变一张卡片，空的格子不占地方 */
 @media (max-width: 47.99rem) { .pf-v6-c-table__td[data-label]:has(> div:empty, > div > [data-diff]:empty) { display: none; } }
 @media (max-width: 61.99rem) { .pf-m-grid-lg .pf-v6-c-table__td[data-label]:has(> div:empty) { display: none; } }
+
+/* 总览：三栏的先后照官方 Dashboard 示例，官方写在 style 里，这里不能用行内样式 */
+.home-first { --pf-v6-l-grid--item--Order-on-lg: 2; }
+.home-mid { --pf-v6-l-grid--item--Order-on-lg: 3; }
+.home-last { --pf-v6-l-grid--item--Order-on-lg: 4; }
+.home-states { --pf-v6-l-gallery--GridTemplateColumns--min: 100px; }
+/* 图表，颜色用官方的图表变量 */
+.chart { position: relative; touch-action: pan-y; }
+.chart-svg { display: block; max-width: 100%; }
+.chart-in { fill: var(--pf-t--chart--color--green--300); }
+.chart-out { fill: var(--pf-t--chart--color--blue--300); }
+.chart-grid { stroke: var(--pf-t--global--border--color--default); stroke-width: 1; }
+.chart-text { fill: var(--pf-t--global--text--color--subtle); font-size: var(--pf-t--global--font--size--body--sm); font-variant-numeric: tabular-nums; }
+.chart-on { fill: var(--pf-t--global--background--color--action--plain--hover); }
+.chart-tip { position: absolute; pointer-events: none; white-space: nowrap; z-index: var(--pf-t--global--z-index--xs); }

@@ -48,7 +48,7 @@ const passItem = (r, state) => `<div class="pf-v6-c-helper-text__item pf-m-${sta
 function newPassFields(title = '密码', name = '') {
   const id = newId(), at = 'autocomplete="new-password" maxlength="200" autocapitalize="off" spellcheck="false"', star = '&nbsp;<span class="pf-v6-c-form__label-required" aria-hidden="true">*</span>';
   return `<div class="pf-v6-c-form__group"><div class="pf-v6-c-form__group-label pf-m-info"><div class="pf-v6-c-form__group-label-main"><label class="pf-v6-c-form__label" for="${id}"><span class="pf-v6-c-form__label-text">${esc(title)}</span>${star}</label></div><div class="pf-v6-c-form__group-label-info" data-pass-level aria-live="polite"></div></div><div class="pf-v6-c-form__group-control"><div class="pf-v6-c-input-group"><div class="pf-v6-c-input-group__item pf-m-fill"><span class="pf-v6-c-form-control pf-m-required"><input type="password" id="${id}" name="pass" required ${at} data-new-pass="${esc(name)}" aria-describedby="${id}-h"></span></div><div class="pf-v6-c-input-group__item">${iconBtn('eye', 'eye', '显示密码', { kind: 'control' })}</div><div class="pf-v6-c-input-group__item">${btn('生成一个', 'pass-make', { kind: 'control' })}</div></div><div class="pf-v6-c-form__helper-text" id="${id}-h" data-keep aria-live="polite"><div class="pf-v6-c-helper-text">${passRules('').map(r => passItem(r, 'indeterminate')).join('')}</div></div></div></div>`
-    + field('pass2', '再填一次', { need: 1, type: 'password', attrs: at });
+    + field('pass2', '再填一次', { need: 1, type: 'password', attrs: at + ' data-miss="请把密码再填一次"' });
 }
 const passFor = el => { const n = $('input[name="name"]', el.form); return n ? n.value : el.dataset.newPass; };
 function passLive(el) {

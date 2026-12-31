@@ -110,7 +110,7 @@ function authPage(mode, hold) {
     <main class="pf-v6-c-login__main"><div class="pf-v6-c-login__main-header"><h1 class="pf-v6-c-title pf-m-3xl">${T[0]}</h1><p class="pf-v6-c-login__main-header-desc">${esc(T[1])}</p></div>
     <div class="pf-v6-c-login__main-body"><form class="pf-v6-c-form" novalidate data-auth="${mode}"><div class="pf-v6-c-form__helper-text" data-err aria-live="polite" hidden></div>${body}<div class="pf-v6-c-form__group pf-m-action">${btn({ login: '登录', setup: '建好并进入', otp: '登录' }[mode], '', { kind: 'primary block', submit: 1 })}</div>${mode === 'otp' ? `<div class="pf-v6-c-form__group">${btn('换个账号', 'auth-back', { kind: 'link block' })}</div>` : ''}</form></div>
     ${other ? `<div class="pf-v6-c-login__main-footer"><div class="pf-v6-c-login__main-footer-band"><p class="pf-v6-c-login__main-footer-band-item">${other[0]}<a href="${other[1]}">${other[2]}</a></p></div></div>` : ''}</main>
-    <footer class="pf-v6-c-login__footer"><p>${mode === 'setup' ? '密码只在您的浏览器里加密，不会原样发给服务器。请记牢，别人看不到。' : '查库存、记入库和出库、盘点。忘了密码，请找管理员重设。'}</p></footer></div></div>`;
+    <footer class="pf-v6-c-login__footer"><p>${mode === 'setup' ? '密码只在您的浏览器里加密，不会原样发给服务器。请记牢，别人看不到。' : '查库存、记出入库、跟订单，都在这里。忘了密码，请找管理员重设。'}</p></footer></div></div>`;
   document.title = T[0] + ' · 宝德机电库存管理'; authPage.hold = hold;
   ($('[autofocus]') || $('form input'))?.focus();
   if (hold?.error) authError(hold.error);
@@ -263,19 +263,8 @@ const moveCols = {
 const demoNote = () => (D.demo ? section(alertBox('info', '现在有示例数据', '名称带“示例”的都不是真的，只用来试操作。正式用之前请清掉。', can(3) ? link('清掉示例数据', 'demo-clear') : '')) : '');
 const firstUse = () => section(empty('还没有物料', can(2) ? '先把仓库里有的东西录进来。可以一个一个加，也可以从 Excel 一次导入。' : '等仓管录入物料后，这里就能看到库存。',
   can(2) ? `${btn('新增物料', 'item-new', { kind: 'primary' })}${btn('从 Excel 导入', 'import')}${can(3) ? btn('先放示例数据试试', 'demo', { kind: 'link' }) : ''}` : ''));
-const tile = (title, n, unit, go, warn) => `<div class="pf-v6-c-card"><div class="pf-v6-c-card__title"><h2 class="pf-v6-c-card__title-text"><a href="#${go[0]}"${data(go[1])} data-act="jump">${title}</a></h2></div><div class="pf-v6-c-card__body"><span class="pf-v6-c-title pf-m-3xl">${digits(n)}</span> ${unit}${warn && n ? ' ' + status('要补货', 'warning') : ''}</div></div>`;
 
 const VIEW = {
-  home() {
-    if (!D.items.length) return head(updated(), '') + firstUse();
-    const on = active(), l = on.filter(low).sort((a, b) => a.qty / a.min - b.qty / b.min);
-    return head(updated(), actions(inOut())) + demoNote() + section(stack(
-      `<div class="pf-v6-l-grid pf-m-all-6-col pf-m-all-3-col-on-lg pf-m-gutter">${[tile('在用物料', on.length, '种', ['items', {}]), tile('低于安全库存', l.length, '种', ['items', { set: 'low' }], true), tile('今天入库', D.inToday, '张单', ['moves', { set: 'in' }]), tile('今天出库', D.outToday, '张单', ['moves', { set: 'out' }])].map(t => `<div class="pf-v6-l-grid__item">${t}</div>`).join('')}</div>`,
-      grid([
-        [card('低于安全库存', l.length ? table('低于安全库存', [{ t: '物料', c: i => nameBrief(i.id, i) }, { t: '现有', td: 'pf-m-nowrap', c: i => amount(i.qty, i.unit) }, { t: '安全库存', c: i => digits(i.min) }], l.slice(0, 8)) : '<p>都够用。给物料填上“安全库存”，低了就会列在这里。</p>', l.length > 8 ? `<a href="#items" data-act="jump" data-set="low">看全部 ${l.length} 种</a>` : '', l.length), 'pf-m-5-col-on-xl'],
-        [card('最近出入库', D.recent.length ? table('最近出入库', [moveCols.doc, moveCols.type, { t: '物料', c: m => nameBrief(m.item, m) }, moveCols.qty], D.recent) : '<p>还没有记录。</p>', D.recent.length ? '<a href="#moves">看全部记录</a>' : '', D.recent.length), 'pf-m-7-col-on-xl'],
-      ], 'pf-m-all-12-col')));
-  },
   items() {
     if (!D.items.length) return head(updated(), '') + firstUse();
     const n = active().length, l = D.items.filter(i => stOf(i) === 'low').length, o = D.items.filter(i => stOf(i) === 'out').length, off = D.items.length - n;
