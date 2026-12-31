@@ -44,16 +44,16 @@ const orderFacts = (o, mod) => describe([['客户', orderCustomerLink(o)], ['交
 
 /* ---------- 从后台读 ---------- */
 async function loadOrders(more) {
-  const n = ++ORD.seq, before = more === true ? Math.min(...ORD.rows.filter(o => o.status !== 'open').map(o => o.id)) : 0;
+  const n = ++ORD.seq, first = !ORD.rows?.length, before = more === true ? Math.min(...ORD.rows.filter(o => o.status !== 'open').map(o => o.id)) : 0;
   try {
     const r = await call('/api/orders' + (before ? '?before=' + before : '')); if (n !== ORD.seq || !D) return;
     Object.assign(ORD, { rows: before ? ORD.rows.concat(r.rows) : r.rows, more: r.more, today: r.today, at: Date.now(), err: '' });
   } catch (e) { if (n !== ORD.seq || !D) return; ORD.at = Date.now(); if (ORD.rows) toast('danger', e.message); else ORD.err = e.message; }
-  if (page === 'orders' && !subId) { if ($('[data-order-tabs]') && ORD.rows?.length && $('#list')) { $('[data-order-tabs]').innerHTML = orderTabs(); redraw('orders'); } else draw(); }
+  if (page === 'orders' && !subId) { if (!first && $('[data-order-tabs]') && ORD.rows?.length && $('#list')) { $('[data-order-tabs]').innerHTML = orderTabs(); redraw('orders'); } else draw(); }
 }
 async function loadOrder(id) {
   id = Number(id); ORD.oneAt = Date.now(); ORD.oneId = id;
-  try { const o = await call('/api/order?id=' + id); if (ORD.oneId !== id || !D) return; ORD.one = o; ORD.oneErr = ''; } catch (e) { if (ORD.oneId !== id || !D) return; ORD.one = null; ORD.oneErr = e.message; }
+  try { const o = await call('/api/order?id=' + id); if (ORD.oneId !== id || !D) return; ORD.one = o; ORD.oneErr = ''; } catch (e) { if (ORD.oneId !== id || !D) return; if (ORD.one?.id === id && e.unsure) return; ORD.one = null; ORD.oneErr = e.message; }
   if (page !== 'orders') return;
   if (Number(subId) === id) draw(); else if (!subId && ORD.side === id) drawOrderSide();
 }
@@ -96,7 +96,8 @@ function drawOrderSide() { const p = $('[data-side-panel]'); if (!p) return; kee
 
 VIEW.orders = () => {
   if (subId) return orderPage();
-  if (Date.now() - ORD.at > 5000 && !ORD.loading) { ORD.loading = true; queueMicrotask(() => loadOrders().finally(() => { ORD.loading = false; })); }
+  if (Date.now() - ORD.at > 5000 && !ORD.loading) { ORD.loading = true; queueMicrotask(() => Promise.all([loadOrders(), ORD.side && loadOrder(ORD.side)]).finally(() => { ORD.loading = false; })); }
+  if (ORD.side && ORD.oneId !== ORD.side) { const id = ORD.side; ORD.oneId = id; ORD.oneErr = ''; queueMicrotask(() => loadOrder(id)); }
   const sum = ORD.rows && `${ORD.rows.filter(o => orderIn(o, 'open')).length} 张进行中，${ORD.rows.filter(orderLate).length} 张拖期`;
   if (ORD.err) return head('', '') + section(empty('没有读到订单', esc(ORD.err), btn('再试一次', 'orders-retry', { kind: 'primary' }), { kind: 'warning', icon: 'warning' }));
   if (ORD.rows && !ORD.rows.length) return head('每张订单做到哪道工序，都在这里看。', '') + section(empty('还没有订单', can('crm') ? '建好订单，车间就能在这里更新进度。' : '等业务建好订单，这里就能看到进度。', orderNewBtn() + (can('admin') ? btn('先放示例订单试试', 'orders-demo', { kind: 'link' }) : '')));
@@ -196,8 +197,7 @@ const ORDER_BODY = [
     ], W.lines, { grid: 'lg' }), btn('加一行', 'order-line-add', { kind: 'link' }));
   },
   W => stack(W.sample ? alertBox('info', '现在这些工序是例子', '不是公司的真实工序，请按这张订单实际要做的改。', can('admin') ? link('改常用工序', 'order-steps') : '') : '', table('工序', [
-    { t: '工序', mod: 'pf-m-width-60', c: s => { const i = W.steps.indexOf(s); return cellInput(`data-os="${i}" maxlength="20"`, s.name, `第 ${i + 1} 道工序`); } },
-    ...(W.id ? [{ t: '状态', td: 'pf-m-nowrap', c: s => ({ doing: '正在做', done: '做完了' })[s.status] || '还没开始' }] : []),
+    { t: '工序', mod: 'pf-m-width-60', c: s => { const i = W.steps.indexOf(s); return cellInput(`data-os="${i}" maxlength="20"`, s.name, `第 ${i + 1} 道工序`) + (s.status && s.status !== 'todo' ? small(s.status === 'done' ? '做完了，不能去掉' : '正在做，不能去掉') : ''); } },
     { say: '操作', td: 'pf-m-nowrap', c: s => { const i = W.steps.indexOf(s), n = s.name || `第 ${i + 1} 道`; return actions([iconBtn('up', 'order-step-up', `${n} 往前移`, { data: { i }, attrs: i ? '' : 'disabled' }), iconBtn('down', 'order-step-down', `${n} 往后移`, { data: { i }, attrs: i < W.steps.length - 1 ? '' : 'disabled' }), iconBtn('close', 'order-step-del', `去掉 ${n}`, { data: { i }, attrs: W.steps.length < 2 || (s.status && s.status !== 'todo') ? 'disabled' : '' })]); } },
   ], W.steps), btn('加一道工序', 'order-step-add', { kind: 'link' })),
   W => stack(describe([['客户', esc(orderCustomer(W))], ['订单名称', esc(W.title)], ['客户订单号', esc(W.ref)], ['下单日期', esc(W.date)], ['交期', esc(W.due)], ['备注', esc(W.note)]], 'pf-m-2-col pf-m-3-col-on-lg'),
