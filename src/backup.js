@@ -37,7 +37,7 @@ export const backupRoutes = tables => ({
     }
     if (Array.isArray(k.cats) && k.cats.length && k.cats.length <= 30 && k.cats.every(c => typeof c === 'string' && c.length <= 20)) st.push(d.q("INSERT INTO meta(k,v) VALUES('cats',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", JSON.stringify(k.cats)));
     st.push(audit(d, by, '恢复备份', Object.entries(n).map(([a, c]) => `${a} ${c}`).join('，')));
-    if (await d.one(tables.map(t => `SELECT 1 x FROM ${t}`).map(s => `SELECT * FROM (${s} LIMIT 1)`).join(' UNION ALL '))) throw new Bad('现在已经有数据了。为了不弄乱，只能恢复到空的系统里。', 409);
+    if (await d.one('SELECT 1 x WHERE ' + tables.map(t => `EXISTS(SELECT 1 FROM ${t})`).join(' OR '))) throw new Bad('现在已经有数据了。为了不弄乱，只能恢复到空的系统里。', 409);
     try { await d.batch(st); } catch (e) { console.error(e); if (isErr(e, 'constraint') || isErr(e, 'STOCK_')) throw new Bad('备份里的数字对不上，没有恢复，现有数据没动'); throw e; }
     return {};
   }],
