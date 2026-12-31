@@ -64,6 +64,7 @@ class Again { constructor(no) { this.no = no; } }
 export async function explain(d, e, key, lines) {
   if (isErr(e, 'docs.key')) return new Again((await done(d, key)).no);
   if (isErr(e, 'docs.void_of')) return new Bad('这张单已经冲销过了', 409);
+  if (isErr(e, 'PAPER_STOCK')) return new Bad('这张出库单是送货单带出来的，请到“单据”里作废那张送货单，库存会一起退回', 409);
   const s = ['STOCK_OFF', 'STOCK_BOOK', 'STOCK_SHORT', 'FOREIGN KEY'].find(x => isErr(e, x)); if (!s) return e;
   const now = new Map((await d.all('SELECT id,name,unit,qty,off FROM items WHERE id IN (SELECT value FROM json_each(?))', JSON.stringify([...new Set(lines.map(l => l.item))]))).map(i => [i.id, i])), sum = new Map();
   for (const l of lines) {
