@@ -72,13 +72,6 @@ async function deriveKey(name, password) {
   const bytes = Uint8Array.from(salt.match(/../g), h => parseInt(h, 16));
   return b64url(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: bytes, iterations: iter }, k, 256));
 }
-const PASS_HELP = '至少 10 位，越长越好。不要用手机号或生日。';
-const newPassFields = (title = '密码') => field('pass', title, { need: 1, type: 'password', help: PASS_HELP, attrs: 'autocomplete="new-password" maxlength="200"' })
-  + field('pass2', '再填一次', { need: 1, type: 'password', attrs: 'autocomplete="new-password" maxlength="200"' });
-const checkNewPass = v => ({
-  pass: [...v.pass.normalize('NFKC')].length < 10 && '至少要 10 位',
-  pass2: v.pass !== v.pass2 && '两次填的不一样',
-});
 const OTP_FIELD = ['otp', '动态码', { need: 1, help: '打开手机上的动态码 App，填现在显示的 6 位数字。', attrs: 'inputmode="numeric" autocomplete="one-time-code" maxlength="7"' }];
 const checkCode = k => v => ({ [k]: !/^\d{6}$/.test(num(v[k])) && '要填 6 位数字' });
 
@@ -130,7 +123,7 @@ function authError(msg, name) {
 let authBusy = false;
 async function authSubmit(f) {
   const mode = f.dataset.auth, v = Object.fromEntries(new FormData(f)), b = $('[type=submit]', f);
-  if (authBusy || !validate(f, { login: () => ({}), setup: checkNewPass, otp: checkCode('otp') }[mode])) return;
+  if (authBusy || !validate(f, { login: () => ({}), setup: checkNewPass(), otp: checkCode('otp') }[mode])) return;
   $('[data-err]', f).hidden = true; authBusy = true; busy(b, true, mode === 'otp' ? '正在登录' : '正在加密');
   const as = isAdminDoor() ? 'admin' : 'staff', hold = authPage.hold;
   try {
@@ -579,10 +572,10 @@ function countInput(el) {
 const own = v => deriveKey(D.me.name, v);
 const NOW_PASS = title => field('old', title, { need: 1, type: 'password', attrs: 'autocomplete="current-password" maxlength="200"' });
 function passForm() {
-  formModal('改密码', NOW_PASS('现在的密码') + newPassFields('新密码'), '改好', async (v, f, L) => {
+  formModal('改密码', NOW_PASS('现在的密码') + newPassFields('新密码', D.me.name), '改好', async (v, f, L) => {
     const [old, pass] = [await own(v.old), await own(v.pass)];
     await call('/api/password', { old, pass }, true); DONE(L, '密码改好了，其他设备要重新登录');
-  }, { check: checkNewPass });
+  }, { check: v => ({ ...checkNewPass(D.me.name)(v), ...(v.pass && v.pass === v.old ? { pass: '新密码不能和现在的一样' } : {}) }) });
 }
 function otpStart() {
   formModal('开启动态码', `<p>先确认是您本人，再用手机扫码。手机上要有动态码 App，比如 Microsoft Authenticator。</p>${NOW_PASS('现在的密码')}`, '下一步', async (v, f, L) => {
@@ -605,7 +598,7 @@ function userNew() {
   formModal('新增账号', field('name', '用户名', { need: 1, attrs: 'maxlength="20" autocomplete="off" autocapitalize="off" spellcheck="false"', help: '建好后不能改。' }) + field('role', '权限', { options: ROLE_OPTIONS, value: 'staff' }) + newPassFields('初始密码'), '建好', async (v, f, L) => {
     await call('/api/user', { name: v.name.trim(), role: v.role, off: false, pass: await deriveKey(v.name, v.pass) }); users = null;
     DONE(L, `建好了。请让${v.name.trim()}打开 ${location.origin}${v.role === 'admin' ? '/admin' : '/'} 登录`); await load();
-  }, { check: checkNewPass });
+  }, { check: checkNewPass() });
 }
 function userEdit(u) {
   const self = u.id === D.me.id;
@@ -614,7 +607,7 @@ function userEdit(u) {
   });
 }
 function userPass(u) {
-  formModal(`重设${u.name}的密码`, `<p>重设后，这个账号在所有设备上都会退出。请当面把新密码告诉本人。</p>${newPassFields('新密码')}`, '重设', async (v, f, L) => { await saveUser(u, { pass: await deriveKey(u.name, v.pass) }); DONE(L, '密码重设好了'); }, { check: checkNewPass });
+  formModal(`重设${u.name}的密码`, `<p>重设后，这个账号在所有设备上都会退出。请当面把新密码告诉本人。</p>${newPassFields('新密码', u.name)}`, '重设', async (v, f, L) => { await saveUser(u, { pass: await deriveKey(u.name, v.pass) }); DONE(L, '密码重设好了'); }, { check: checkNewPass(u.name) });
 }
 
 /* ---------- 菜单里有什么。名字:参数:参数 ---------- */
@@ -637,6 +630,11 @@ const ACT = {
   logout: () => (countDirty() ? confirmBox('退出登录？', '还没提交的盘点数字会丢掉。', '退出', logout) : logout()),
   'auth-back': () => authPage('login', { name: authPage.hold?.name }),
   eye(b) { const i = $('input', b.closest('.pf-v6-c-input-group')), show = i.type === 'password'; i.type = show ? 'text' : 'password'; b.firstElementChild.innerHTML = icon(show ? 'eye-off' : 'eye'); b.setAttribute('aria-label', show ? '隐藏密码' : '显示密码'); },
+  'pass-make'(b) { // 生成的密码直接显示出来，两格都填好
+    const f = b.closest('form'), el = $('[data-new-pass]', f), p = passMake(passFor(el)), two = $('[name="pass2"]', f), eye = $('[data-act="eye"]', el.closest('.pf-v6-c-input-group'));
+    if (el.type === 'password') ACT.eye(eye); for (const x of [el, two]) { clearError(x); x.value = p; } if (top1()?.el.contains(f)) top1().dirty = true; passLive(el); el.focus(); el.select();
+    toast('info', '已经填好。请先把密码抄下来或存到密码管理器，再提交');
+  },
   async copy() { const i = $('[data-secret]'); try { await navigator.clipboard.writeText(i.value.replace(/\s/g, '')); toast('success', '已复制'); } catch { i.focus(); i.select(); toast('info', '已选中，请按 Ctrl+C 复制'); } },
   close: () => tryClose(), tab: b => pickTab(b),
   // 列表
@@ -727,6 +725,7 @@ document.addEventListener('input', e => {
   const t = e.target, L = top1(), d = t.dataset;
   if (d.find) { if (!composing) find(t); return; }
   clearError(t); if (L && L.el.contains(t)) L.dirty = true;
+  if (t.form && (d.newPass !== undefined || t.name === 'name')) { const p = $('[data-new-pass]', t.form); if (p) passLive(p); }
   if (d.countId) return countInput(t);
   if (d.paste !== undefined) return previewPaste(t);
   if (!L?.W) return;

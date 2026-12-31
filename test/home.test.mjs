@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import { readFileSync } from 'node:fs';
 import { boot, key } from './helper.mjs';
 import { collect } from '../src/notices.js';
 import { CAPS } from '../src/lib.js';
@@ -49,4 +51,14 @@ test('通知：一个模块出错不影响别的，没权限的不给', async ()
     const v = await run('viewer'), s = await run('sales');
     assert.equal(v.failed, true); assert.deepEqual(v.rows.map(r => r.id), ['a', 'c']); assert.deepEqual(s.rows.map(r => r.id), ['a', 'b', 'c']);
   } finally { console.error = log; }
+});
+
+test('新密码的规矩', async () => {
+  const ctx = vm.createContext({ crypto, Uint8Array }); vm.runInContext(readFileSync(new URL('../public/password.js', import.meta.url), 'utf8') + ';this.t = { passRules, passMake, passLevel, checkNewPass };', ctx);
+  const { passRules, passMake, passLevel, checkNewPass } = ctx.t, ok = (p, name = '示例员工') => passRules(p, name).every(r => r.ok);
+  for (const p of ['short7Rk', '13800138000', '19900101199', 'password2026', 'Password!!99', 'river1234stone', 'riverdcbastone', 'riveraaaastone', 'qwertyRiver82', 'abababababab', 'BaoDe-river-82', 'bao.de.river82', '宝德的密码很长很长', '我是示例员工很长很长', 'ｐａｓｓｗｏｒｄ２０２６', '']) assert.equal(ok(p), false, p);
+  assert.equal(ok('river-lisi-82kt', 'LiSi'), false); assert.equal(ok('river-stone-82kt', 'li'), true);
+  for (const p of ['mango-river-58K', 'correct horse battery', 'tR7#kq9Lwm', '今天下午三点去看电影吧']) assert.equal(ok(p), true, p);
+  assert.equal(checkNewPass('老板')({ pass: 'mango-river-58K', pass2: 'mango-river-58K' }).pass, undefined); assert.ok(checkNewPass()({ name: 'mango', pass: 'mango-river-58K', pass2: 'x' }).pass);
+  const made = new Set(); for (let i = 0; i < 200; i++) { const p = passMake('示例'); assert.match(p, /^(\w{4}-){3}\w{4}$/); assert.ok(ok(p)); assert.equal(passLevel(p)[0], '强'); made.add(p); } assert.equal(made.size, 200);
 });

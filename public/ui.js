@@ -151,6 +151,7 @@ function setError(el, msg) {
   u.insertAdjacentHTML('afterbegin', `<span class="pf-v6-c-form-control__icon pf-m-status">${icon('danger')}</span>`);
   let h = $('.pf-v6-c-form__helper-text', box);
   if (!h) { const id = newId(); box.insertAdjacentHTML('beforeend', helper(id, '')); h = box.lastElementChild; h.dataset.tmp = ''; el.setAttribute('aria-describedby', id); }
+  if (h.hasAttribute('data-keep')) { h.firstElementChild.insertAdjacentHTML('beforeend', `<div data-extra>${helperItem(esc(msg), 'error')}</div>`); return true; } // 密码的几条要求要留着
   h.old ??= h.firstElementChild.innerHTML; h.firstElementChild.innerHTML = helperItem(esc(msg), 'error');
   return true;
 }
@@ -159,6 +160,7 @@ function clearError(el) {
   ctl.classList.remove('pf-m-error'); el.removeAttribute('aria-invalid');
   const u = $('.pf-v6-c-form-control__utilities', ctl); if (u?.hasAttribute('data-tmp')) u.remove(); else $('.pf-m-status', ctl)?.remove();
   const h = $('.pf-v6-c-form__helper-text', helpBox(el)); if (!h) return;
+  if (h.hasAttribute('data-keep')) { $('[data-extra]', h)?.remove(); return; }
   if (h.hasAttribute('data-tmp')) { h.remove(); el.removeAttribute('aria-describedby'); } else { h.firstElementChild.innerHTML = h.old || ''; delete h.old; }
 }
 // 查必填，extra 返回 {字段名: 错在哪}。有错就标出来并跳到第一个
