@@ -4,15 +4,18 @@
 
 ## 密码
 原始密码从不离开浏览器。先 `POST /api/salt {name}` 得到 `{salt, iter}`（十六进制盐，任何用户名都会返回，不透露账号是否存在），
-浏览器算 `PBKDF2-SHA256(密码按 NFKC 归一, 盐, iter 次, 32 字节)`，用 base64url（不带 =）发给后台。下面写作“钥匙”。新密码的规矩由页面检查，见 `public/password.js`。
+浏览器算 `PBKDF2-SHA256(密码按 NFKC 归一, 盐, iter 次, 32 字节)`，用 base64url（不带 =）发给后台。下面写作“钥匙”。
+设新密码时，浏览器自己随机取 16 字节的盐，发 `次数.盐（十六进制）.钥匙`，次数不能少于 60 万。下面写作“新钥匙”。新密码的规矩由页面检查，见 `public/password.js`。
 
 ## 登录
-- `GET /api/status` → `{setup, ready}`。`setup:true` 表示还没有管理员；`ready:false` 表示部署时没设好密钥（PEPPER 至少 32 个字符、SETUP_CODE 至少 12 个）。
-- `POST /api/setup {code, name, pass:钥匙}`：用 SETUP_CODE 建第一个管理员，建好即登录（管理员身份）。
+- `GET /api/status` → `{setup, ready, locked, old}`。`setup` 还没有管理员；`ready:false` 部署时没设好密钥（PEPPER 至少 32 个字符、10 种不同字符；SETUP_CODE 至少 12 个，建好管理员后就不用了）；`locked` 主密钥和数据库对不上，这时除了下面的 `recover`，别的接口都回 503，也不写任何东西。
+- `POST /api/setup {code, name, pass:新钥匙}` → `{recovery}`：用 SETUP_CODE 建第一个管理员，建好即登录。`recovery` 是恢复码，只给这一次。
+- `POST /api/recover {recovery}`：`locked` 时用恢复码接上现在的 PEPPER。没有 `locked` 时要带 `{recovery, name, pass:新钥匙}`，重设这个管理员的密码，清掉动态码，退出所有设备。
+- `POST /api/recovery/new {pass:钥匙}` → `{recovery}`：管理员换一个恢复码，旧的作废。`POST /api/recovery/ok {}`：确认抄好了，不再提醒。
 - `POST /api/login {name, pass:钥匙, as:'staff'|'admin', otp?}`。两个入口：员工 `/`，管理员 `/admin`。管理员账号只能从管理员入口登录，反过来也不行。
   账号开了动态码时返回 401 `{error, otp:true}`，再带上 `otp`（6 位）提交一次。429 = 试太多次。
 - `POST /api/logout {}`
-- `POST /api/password {old:钥匙, pass:钥匙}`：其他设备退出。
+- `POST /api/password {old:钥匙, pass:新钥匙}`：其他设备退出。
 - `POST /api/otp/new {pass:钥匙}` → `{secret, uri}`（Base32 和 otpauth:// 地址，供动态码 App 扫码）；`POST /api/otp/on {code}` 确认后生效；`POST /api/otp/off {pass:钥匙}`。
 
 ## 数据
@@ -29,7 +32,7 @@
 - `POST /api/count {key, person, note, lines:[{item, book, actual}]}` → `{no}`（全部一致时 `no:null`）；账面已变时 409 带 `item`
 
 ## 只有管理员
-- `GET /api/users` → `{users:[{id,name,role,off,otp}]}`；`POST /api/user {id?, name, role:'admin'|'staff'|'sales'|'viewer', pass?:钥匙, off, otpReset?}`
+- `GET /api/users` → `{users:[{id,name,role,off,otp}]}`；`POST /api/user {id?, name, role:'admin'|'staff'|'sales'|'viewer', pass?:新钥匙, off, otpReset?}`
 - `POST /api/cats {cats:[]}`；`POST /api/demo {}`；`POST /api/demo/clear {}`
 - `GET /api/audit` → `{rows:[{ts,user,ip,act,detail}]}`（最近 200 条安全记录）
-- `GET /api/backup.json`（下载）；`POST /api/restore {backup}`：只能恢复到还没有物料和单据的空库。
+- `GET /api/backup`（下载，文件是加密的，格式写在 `src/backup.js` 开头）；`POST /api/restore {backup:文件全文, recovery?}`：只能恢复到空库。备份来自别的系统时回 409 `{need:'recovery'}`，要带上那个系统的恢复码。
