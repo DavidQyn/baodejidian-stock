@@ -9,12 +9,12 @@ const PF = path.join(ROOT, 'node_modules', '@patternfly', 'patternfly');
 const { version } = JSON.parse(fs.readFileSync(path.join(PF, 'package.json'), 'utf8'));
 
 const COMPONENTS = [
-  'ActionList/action-list', 'Alert/alert', 'Alert/alert-group', 'Badge/badge', 'Backdrop/backdrop', 'Brand/brand', 'Button/button', 'Card/card',
+  'ActionList/action-list', 'Alert/alert', 'Alert/alert-group', 'Badge/badge', 'Backdrop/backdrop', 'Brand/brand', 'Breadcrumb/breadcrumb', 'Button/button', 'Card/card',
   'ClipboardCopy/clipboard-copy', 'Content/content', 'DescriptionList/description-list', 'DataList/data-list', 'Divider/divider', 'Drawer/drawer', 'EmptyState/empty-state',
   'FileUpload/file-upload', 'Form/form', 'FormControl/form-control', 'HelperText/helper-text', 'Icon/icon', 'InputGroup/input-group',
   'Label/label', 'Label/label-group', 'List/list', 'Login/login', 'Masthead/masthead', 'Menu/menu', 'MenuToggle/menu-toggle',
-  'ModalBox/modal-box', 'Nav/nav', 'NotificationDrawer/notification-drawer', 'Page/page', 'Pagination/pagination', 'Radio/radio', 'Skeleton/skeleton',
-  'SkipToContent/skip-to-content', 'Spinner/spinner', 'Table/table', 'Table/table-grid', 'Tabs/tabs', 'TabContent/tab-content', 'TextInputGroup/text-input-group',
+  'ModalBox/modal-box', 'Nav/nav', 'NotificationDrawer/notification-drawer', 'Page/page', 'Pagination/pagination', 'Progress/progress', 'ProgressStepper/progress-stepper', 'Radio/radio', 'Skeleton/skeleton',
+  'SkipToContent/skip-to-content', 'Spinner/spinner', 'Switch/switch', 'Table/table', 'Table/table-grid', 'Tabs/tabs', 'TabContent/tab-content', 'TextInputGroup/text-input-group',
   'Title/title', 'Toolbar/toolbar', 'Tooltip/tooltip', 'Wizard/wizard',
 ];
 const LAYOUTS = ['Bullseye/bullseye', 'Flex/flex', 'Gallery/gallery', 'Grid/grid', 'Stack/stack'];
