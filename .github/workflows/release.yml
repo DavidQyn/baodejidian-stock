@@ -1,0 +1,25 @@
+# 推到 main 就跑测试，全过才把 release 往前移。Cloudflare 只部署 release，所以没测过的代码不会上线
+name: 测过才上线
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+concurrency:
+  group: release
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm test
+      # 不带 --force：只能往前移，移不动就报错
+      - run: git push origin HEAD:refs/heads/release
