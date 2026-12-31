@@ -66,8 +66,9 @@ function askSure() {
 async function download(url, fallback) {
   let r; try { r = await fetch(url); } catch { throw new Error('连不上服务器，请检查网络后再试。'); }
   if (!r.ok) { const o = await r.json().catch(() => ({})); if (o.need === 'sure') { await askSure(); return download(url, fallback); } if (r.status === 401) sessionGone(); throw new Error(o.error || '没有下载成功，请稍后再试。'); }
+  let blob; try { blob = await r.blob(); } catch { throw new Error('没有下载完整，请再点一次。'); }
   const name = /filename\*=UTF-8''([^;]+)/i.exec(r.headers.get('content-disposition') || ''), a = document.createElement('a');
-  a.href = URL.createObjectURL(await r.blob()); a.download = name ? decodeURIComponent(name[1]) : fallback;
+  a.href = URL.createObjectURL(blob); a.download = name ? decodeURIComponent(name[1]) : fallback;
   document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
 
@@ -291,7 +292,7 @@ function redraw(list) {
   if (!$('#list')) return;
   keepFocus(() => { const c = $(`[data-chips="${list}"]`); c.innerHTML = chipsOf(list); c.hidden = !c.innerHTML; $('#list').innerHTML = TABLE[list](); $(`[data-count="${list}"]`).innerHTML = countOf(list); });
 }
-function changed(list) { LIST[list].page = 1; if (list === 'moves') loadMoves(); else redraw(list); }
+function changed(list) { LIST[list].page = 1; if (list === 'moves') { LIST.moves.all = ''; loadMoves(); } else redraw(list); }
 
 /* ---------- 表格的列 ---------- */
 const sub = i => [i.code, i.spec].filter(Boolean).join(' · ');
@@ -390,7 +391,7 @@ const TABLE = {
   moves() {
     const s = LIST.moves, rows = M.rows && slice(M.rows, s), any = s.q || s.type || s.from || s.to, c = moveCols;
     return table('出入库记录', [c.doc, c.type, c.item, c.qty, c.after, c.about, c.by], rows, { grid: 'lg', none: any ? noMatch('moves') : empty('还没有记录', '入库、出库、盘点之后，都会记在这里。', '', { size: 'pf-m-sm' }) })
-      + (M.rows ? pager('moves', s, M.rows.length, true, M.more) : '');
+      + (M.rows ? pager('moves', s, M.rows.length, true, M.more) + (M.near ? `<p>只搜了最近 3000 条记录。${btn('搜更早的', 'moves-all', { kind: 'link inline' })}</p>` : '') : '');
   },
   audit() {
     return table('安全记录', [{ t: '时间', c: a => stamp(a.ts) }, { t: '账号', c: a => esc(a.user) }, { t: '做了什么', c: a => esc(a.act) }, { t: '说明', c: a => esc(a.detail) }, { t: '网络地址', c: a => esc(a.place && a.place !== 'XX' ? `${a.ip}（${place(a.place)}）` : a.ip) }], audit && slice(audit, LIST.audit), { none: empty(auditQ ? '没有找到' : '还没有记录', '', '', { size: 'pf-m-sm' }) })
@@ -399,14 +400,14 @@ const TABLE = {
 };
 
 /* ---------- 从后台读列表 ---------- */
-const moveQuery = () => new URLSearchParams(Object.entries({ q: LIST.moves.q.trim(), type: LIST.moves.type, from: LIST.moves.from, to: LIST.moves.to }).filter(x => x[1]));
+const moveQuery = () => new URLSearchParams(Object.entries({ q: LIST.moves.q.trim(), type: LIST.moves.type, from: LIST.moves.from, to: LIST.moves.to, all: LIST.moves.all }).filter(x => x[1]));
 let seq = 0; // 只认最后一次查询的结果
 async function loadMoves(more) {
   const n = ++seq, p = moveQuery(); if (more === true && M.rows?.length) p.set('before', M.rows.at(-1).id); else more = false;
   if (!more && M.rows) $('#list table')?.setAttribute('aria-busy', 'true');
   try {
     const r = await call('/api/moves?' + p); if (n !== seq) return;
-    M.rows = more ? M.rows.concat(r.rows) : r.rows; M.more = r.more; if (page === 'moves' && D) redraw('moves');
+    M.rows = more ? M.rows.concat(r.rows) : r.rows; M.more = r.more; M.near = r.near; if (page === 'moves' && D) redraw('moves');
   } catch (e) { if (D && n === seq) { M.rows ??= []; toast('danger', e.message); if (page === 'moves') redraw('moves'); } }
 }
 const fetchInto = (url, set, name) => async () => { try { set(await call(url)); if (page === name && D) draw(); } catch (e) { if (D) { set({ users: [], rows: [] }); toast('danger', e.message); if (page === name) draw(); } } };
@@ -742,7 +743,7 @@ const ACT = {
   'wiz-item'() { const L = top1(); itemForm(null, id => { L.W.first.push(id); drawWizard(L); }); },
   'wiz-save': () => wizSave(top1()),
   // 设置
-  pass: passForm, 'otp-on': otpStart, 'otp-off': otpOff, 'recovery-new': recoveryNew, 'audit-more': () => loadAudit(true), 'user-new': userNew, user: b => userEdit(user(b)), 'user-pass': b => userPass(user(b)),
+  pass: passForm, 'otp-on': otpStart, 'otp-off': otpOff, 'recovery-new': recoveryNew, 'moves-all': () => { LIST.moves.all = '1'; loadMoves(); }, 'audit-more': () => loadAudit(true), 'user-new': userNew, user: b => userEdit(user(b)), 'user-pass': b => userPass(user(b)),
   'user-otp'(b) { const u = user(b); confirmBox(`清除${u.name}的动态码？`, '换手机、丢手机时用。清除后只用密码就能登录，请提醒本人重新开启。', '清除', async () => { await saveUser(u, { otpReset: true }); toast('success', '动态码已清除'); }, 'danger'); },
   'cat-new': () => formModal('新增类别', field('cat', '类别名称', { need: 1, attrs: 'maxlength="20" autocomplete="off"' }), '新增', async (v, f, L) => {
     await call('/api/cats', { cats: [...D.cats, v.cat.trim()] }).catch(e => { throw Object.assign(e, { field: 'cat' }); }); await load(); DONE(L, '已新增');
