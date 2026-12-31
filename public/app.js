@@ -14,6 +14,7 @@ const LIST = {           // 各个列表的筛选、排序、翻页
 const M = { rows: null, more: false };          // 已经读到的出入库记录
 const C = { vals: {}, err: {}, key: newKey(), sent: false }; // 盘点填的数：vals[物料] = {v 填的, book 填的时候账面是多少}
 const ON_LOGOUT = [];     // 各个模块退出时要清掉的东西
+const ON_LOAD = [];       // 数据更新后要跟着做的事
 let users = null, audit = null, pickedBackup = null;
 
 const TYPES = { in: '入库', out: '出库', count: '盘点', void: '冲销' };
@@ -30,6 +31,10 @@ const PAGES = [ // [地址, 名称, 至少要什么权限]
 const can = n => D.me.caps.includes({ 1: 'stock', 2: 'stock.w', 3: 'admin' }[n] || n);
 const item = id => D.items.find(i => i.id === Number(id));
 const low = i => !i.off && i.min > 0 && i.qty < i.min;
+// 物料状态只有这四种，每种物料只算一种，各页都用它
+const ITEM_ST = { ok: ['正常', 'success'], low: ['不足', 'warning'], out: ['没有了', 'danger'], off: ['已停用', ''] };
+const stOf = i => (i.off ? 'off' : !i.qty ? 'out' : low(i) ? 'low' : 'ok');
+const stLabel = i => { const [t, k] = ITEM_ST[stOf(i)]; return k ? status(t, k) : label(t); };
 const active = () => D.items.filter(i => !i.off);
 const isAdminDoor = () => /^\/admin\/?$/.test(location.pathname);
 
@@ -78,7 +83,7 @@ const OTP_FIELD = ['otp', '动态码', { need: 1, help: '打开手机上的动�
 const checkCode = k => v => ({ [k]: !/^\d{6}$/.test(num(v[k])) && '要填 6 位数字' });
 
 /* ---------- 打开、登录 ---------- */
-async function load() { D = await call('/api/data'); D.at = new Date(); draw(); }
+async function load() { D = await call('/api/data'); D.at = new Date(); draw(); ON_LOAD.forEach(f => f()); }
 async function start() {
   closeAll(); $('#app').innerHTML = `<div class="pf-v6-l-bullseye">${spinner('xl')}</div>`;
   try { await load(); return; } catch (e) { if (e.net) return offline(); }
@@ -167,9 +172,9 @@ function shell() {
   const H = B + '--hamburger-icon', name = esc(D.me.name);
   $('#app').innerHTML = `<div class="pf-v6-c-page"><div class="pf-v6-c-skip-to-content"><a class="${B} pf-m-primary" href="#main" data-act="skip"><span class="${B}__text">跳到正文</span></a></div>
     <header class="pf-v6-c-masthead"><div class="pf-v6-c-masthead__main"><span class="pf-v6-c-masthead__toggle"><button class="${B} pf-m-hamburger pf-m-plain" type="button" data-act="menu" aria-label="菜单" aria-expanded="false"><span class="${B}__icon"><svg viewBox="0 0 10 10" class="${H} pf-v6-svg" width="1em" height="1em" aria-hidden="true"><path class="${H}--top" d="M1,1 L9,1"/><path class="${H}--middle" d="M1,5 L9,5"/><path class="${H}--arrow" d="M1,5 L1,5 L1,5"/><path class="${H}--bottom" d="M9,9 L1,9"/></svg></span></button></span><div class="pf-v6-c-masthead__brand pf-v6-u-align-items-center"><a class="pf-v6-c-masthead__logo brand" href="#home">${brand('lg')}</a></div></div>
-    <div class="pf-v6-c-masthead__content"><div class="pf-v6-c-toolbar pf-m-static"><div class="pf-v6-c-toolbar__content"><div class="pf-v6-c-toolbar__content-section"><div class="pf-v6-c-toolbar__group pf-m-align-end pf-m-action-group-plain"><div class="pf-v6-c-toolbar__item">${iconBtn(isDark() ? 'sun' : 'moon', 'theme', '切换深浅色')}</div><div class="pf-v6-c-toolbar__item pf-m-hidden pf-m-visible-on-md">${menuToggle(D.me.name, 'user')}</div><div class="pf-v6-c-toolbar__item pf-m-hidden-on-md">${menuToggle('', 'user', { icon: 'user', mod: 'pf-m-plain', title: `账号 ${name}` })}</div></div></div></div></div></div></header>
+    <div class="pf-v6-c-masthead__content"><div class="pf-v6-c-toolbar pf-m-static"><div class="pf-v6-c-toolbar__content"><div class="pf-v6-c-toolbar__content-section"><div class="pf-v6-c-toolbar__group pf-m-align-end pf-m-spacer-none pf-m-spacer-md-on-md pf-m-action-group-plain"><div class="pf-v6-c-toolbar__item" data-bell>${bell()}</div><div class="pf-v6-c-toolbar__item">${iconBtn(isDark() ? 'sun' : 'moon', 'theme', '切换深浅色')}</div><div class="pf-v6-c-toolbar__item pf-m-hidden pf-m-visible-on-md">${menuToggle(D.me.name, 'user')}</div><div class="pf-v6-c-toolbar__item pf-m-hidden-on-md">${menuToggle('', 'user', { icon: 'user', mod: 'pf-m-plain', title: `账号 ${name}` })}</div></div></div></div></div></div></header>
     <div class="pf-v6-c-page__sidebar"><div class="pf-v6-c-page__sidebar-main"><div class="pf-v6-c-page__sidebar-body"><nav class="pf-v6-c-nav" aria-label="主菜单">${PAGES.map(([group, list], g) => `<section class="pf-v6-c-nav__section" aria-labelledby="nav-${g}"><h2 class="pf-v6-c-nav__section-title" id="nav-${g}">${group}</h2><ul class="pf-v6-c-nav__list" role="list">${list.filter(p => can(p[2])).map(([k, t]) => `<li class="pf-v6-c-nav__item"><a href="#${k}" class="pf-v6-c-nav__link" data-nav="${k}"><span class="pf-v6-c-nav__link-text">${t}</span></a></li>`).join('')}</ul></section>`).join('')}</nav></div></div></div>
-    <div class="pf-v6-c-page__main-container pf-m-fill" tabindex="-1"><main class="pf-v6-c-page__main" id="main" tabindex="-1"></main></div></div>`;
+    <div class="pf-v6-c-page__drawer"><div class="pf-v6-c-drawer" id="notices"><div class="pf-v6-c-drawer__main"><div class="pf-v6-c-drawer__content"><div class="pf-v6-c-page__main-container" tabindex="-1"><main class="pf-v6-c-page__main" id="main" tabindex="-1"></main></div></div><div class="pf-v6-c-drawer__panel pf-m-width-33" hidden><div class="pf-v6-c-drawer__body pf-m-no-padding"><div class="pf-v6-c-notification-drawer" data-notices></div></div></div></div></div></div></div>`;
   shell.who = `${D.me.id}/${D.me.role}/${D.me.name}`; setNav(wideNav.matches);
 }
 const pageOf = k => PAGES.flatMap(p => p[1]).find(p => p[0] === k);
@@ -187,6 +192,7 @@ function draw() {
   for (const a of $$('[data-nav]')) { const on = a.dataset.nav === page; a.classList.toggle('pf-m-current', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }
   document.title = pageOf(page)[1] + ' · 宝德机电库存管理';
   const bar = $('.pf-v6-c-toolbar__expandable-content.pf-m-expanded')?.id;
+  if (page === 'items' && subId) { const id = subId; subId = ''; history.replaceState(null, '', location.pathname + '#items'); queueMicrotask(() => { if (!layers.length) itemView(item(id)); }); } // 从通知点进来的，直接打开那个物料
   keepFocus(() => { $('#main').innerHTML = VIEW[page](); placeFilters(); if (bar && $('#' + bar) && !wideBar.matches) openFilters($('#' + bar).closest('[data-bar]'), true); });
 }
 // 重画列表时，光标还留在原来的按钮或输入框里
@@ -207,7 +213,7 @@ const slice = (rows, s) => { s.page = Math.min(Math.max(1, s.page), Math.max(1, 
 const hit = (i, q) => { q = q.normalize('NFKC').trim().toLowerCase(); return !q || q.split(/\s+/).every(w => [i.code, i.name, i.spec, i.cat, i.owner, i.loc].join(' ').normalize('NFKC').toLowerCase().includes(w)); };
 const catOptions = () => [['', '全部类别'], ...[...new Set([...D.cats, ...D.items.map(i => i.cat)])].filter(Boolean).map(c => [c, c])];
 const FILTERS = { // 每个列表有哪些筛选
-  items: () => [{ key: 'cat', t: '类别', options: catOptions() }, { key: 'st', t: '状态', options: [['', '全部在用的'], ['low', '低于安全库存'], ['off', '已停用']] },
+  items: () => [{ key: 'cat', t: '类别', options: catOptions() }, { key: 'st', t: '状态', options: [['', '全部在用的'], ...Object.entries(ITEM_ST).map(([k, v]) => [k, v[0]])] },
     { key: 'order', t: '排序', options: [['code', '按编码'], ['name', '按名称'], ['loc', '按库位'], ['-qty', '数量从多到少'], ['qty', '数量从少到多']] }],
   count: () => [{ key: 'cat', t: '类别', options: catOptions() }, { key: 'order', t: '排序', options: [['code', '按编码'], ['name', '按名称'], ['loc', '按库位']] }],
   moves: () => [{ key: 'type', t: '类型', options: [['', '全部类型'], ...Object.entries(TYPES)] }],
@@ -219,7 +225,7 @@ function chipsOf(list) {
   return chips(list, on, on.length || s.q);
 }
 const ROWS = {
-  items: () => sorted(D.items.filter(i => (LIST.items.st === 'off') === i.off && (LIST.items.st !== 'low' || low(i)) && (!LIST.items.cat || i.cat === LIST.items.cat) && hit(i, LIST.items.q)), LIST.items),
+  items: () => sorted(D.items.filter(i => (LIST.items.st ? stOf(i) === LIST.items.st : !i.off) && (!LIST.items.cat || i.cat === LIST.items.cat) && hit(i, LIST.items.q)), LIST.items),
   count: () => sorted(active().filter(i => (!LIST.count.cat || i.cat === LIST.count.cat) && hit(i, LIST.count.q)), LIST.count),
 };
 const countOf = list => {
@@ -240,12 +246,12 @@ const nameCell = i => `${esc(i.name)}${small(esc(sub(i)))}`;
 const nameLink = (id, i) => `${link(i.name, 'item', { id })}${small(esc(sub(i)))}`;
 const nameBrief = (id, i) => `${link(i.name, 'item', { id })}${small(esc(i.code))}`; // 地方小的时候只带编码
 const amount = (n, unit) => `${digits(n)}&nbsp;${esc(unit)}`; // 数和单位不拆成两行
-const lowMark = i => (low(i) ? ' ' + label('不足', 'red') : '');
 const itemCols = () => [
   { t: '名称', sort: 'name', mod: 'pf-m-width-25', c: i => `${link(i.name, 'item', { id: i.id })}${i.spec ? small(esc(i.spec)) : ''}` },
   { t: '编码', sort: 'code', c: i => esc(i.code) },
-  { t: '类别', c: i => esc(i.cat) },
-  { t: '数量', sort: 'qty', td: 'pf-m-nowrap', c: i => amount(i.qty, i.unit) + lowMark(i) },
+  { t: '类别', td: 'pf-m-nowrap', c: i => esc(i.cat) },
+  { t: '数量', sort: 'qty', td: 'pf-m-nowrap', c: i => amount(i.qty, i.unit) },
+  { t: '状态', td: 'pf-m-nowrap', c: stLabel },
   { t: '安全库存', c: i => (i.min ? digits(i.min) : '') },
   { t: '库位', sort: 'loc', c: i => esc(i.loc) },
   { t: '所属客户', c: i => esc(i.owner) },
@@ -279,8 +285,8 @@ const VIEW = {
   },
   items() {
     if (!D.items.length) return head(updated(), '') + firstUse();
-    const n = active().length, l = active().filter(low).length, off = D.items.length - n;
-    return head(`${n} 种物料在用${l ? `，${l} 种低于安全库存` : ''}${off ? `，${off} 种已停用` : ''}。${updated()}`, actions([...inOut(), menuToggle('更多操作', 'more')]))
+    const n = active().length, l = D.items.filter(i => stOf(i) === 'low').length, o = D.items.filter(i => stOf(i) === 'out').length, off = D.items.length - n;
+    return head(`${n} 种物料在用${l ? `，${l} 种不足` : ''}${o ? `，${o} 种没有了` : ''}${off ? `，${off} 种已停用` : ''}。${updated()}`, actions([...inOut(), menuToggle('更多操作', 'more')]))
       + demoNote() + section(listBar('items', '搜名称、编码、规格、客户') + `<div id="list">${TABLE.items()}</div>`);
   },
   moves() {
@@ -385,8 +391,8 @@ function itemForm(i, after) {
 }
 async function itemView(i) {
   if (!i) return toast('warning', '这个物料已经删掉了');
-  const L = modal(i.name, stack(describe([['现有', amount(i.qty, i.unit) + lowMark(i)], ['安全库存', i.min ? amount(i.min, i.unit) : ''], ['编码', esc(i.code)], ['规格', esc(i.spec)], ['类别', esc(i.cat)], ['库位', esc(i.loc)], ['所属客户', esc(i.owner)], ['备注', esc(i.note)], ['状态', i.off ? label('已停用') : '']], 'pf-m-2-col pf-m-3-col-on-lg'),
-    '<h2 class="pf-v6-c-title pf-m-md">出入库记录</h2>', `<div data-hist>${table('出入库记录', HIST(), null)}</div>`),
+  const L = modal(i.name, tabset(i.name, [['info', '资料', describe([['现有', amount(i.qty, i.unit)], ['状态', stLabel(i)], ['安全库存', i.min ? amount(i.min, i.unit) : ''], ['编码', esc(i.code)], ['规格', esc(i.spec)], ['类别', esc(i.cat)], ['库位', esc(i.loc)], ['所属客户', esc(i.owner)], ['备注', esc(i.note)]], 'pf-m-2-col pf-m-3-col-on-lg')],
+    ['moves', '出入库记录', `<div data-hist>${table('出入库记录', HIST(), null)}</div>`]]),
   can(2) ? `${btn('修改', 'item-edit', { kind: 'primary', data: { id: i.id } })}${i.off ? '' : btn('入库', 'in', { data: { id: i.id } }) + btn('出库', 'out', { data: { id: i.id } })}<span data-del hidden>${btn('删除', 'item-del', { kind: 'link danger', data: { id: i.id } })}</span>${btn('关闭', 'close', { kind: 'link' })}` : btn('关闭', 'close'), { size: 'pf-m-lg' });
   try {
     const r = await call('/api/moves?item=' + i.id); if (!L.el.isConnected) return;
@@ -632,11 +638,11 @@ const ACT = {
   'auth-back': () => authPage('login', { name: authPage.hold?.name }),
   eye(b) { const i = $('input', b.closest('.pf-v6-c-input-group')), show = i.type === 'password'; i.type = show ? 'text' : 'password'; b.firstElementChild.innerHTML = icon(show ? 'eye-off' : 'eye'); b.setAttribute('aria-label', show ? '隐藏密码' : '显示密码'); },
   async copy() { const i = $('[data-secret]'); try { await navigator.clipboard.writeText(i.value.replace(/\s/g, '')); toast('success', '已复制'); } catch { i.focus(); i.select(); toast('info', '已选中，请按 Ctrl+C 复制'); } },
-  close: () => tryClose(),
+  close: () => tryClose(), tab: b => pickTab(b),
   // 列表
   jump(b) { // 从总览的数字跳到筛好的列表
     const s = b.dataset.set, to = b.getAttribute('href').slice(1); if (LIST[to]) clearList(to);
-    if (to === 'items') { LIST.items.st = s === 'low' ? 'low' : ''; LIST.items.cat = b.dataset.cat || ''; }
+    if (to === 'items') { LIST.items.st = Object.hasOwn(ITEM_ST, s || '') ? s : ''; LIST.items.cat = b.dataset.cat || ''; }
     if (to === 'moves') { LIST.moves.type = s || ''; LIST.moves.from = LIST.moves.to = D.today; M.rows = null; }
     location.hash = to;
   },
@@ -760,6 +766,6 @@ addEventListener('hashchange', route); addEventListener('popstate', () => { if (
 const typing = () => /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName);
 async function refresh() {
   if (!D || document.hidden || layers.length || popup || typing() || countDirty() || Date.now() - D.at < 20000) return;
-  try { const d = await call('/api/data'); if (!D || layers.length || popup || typing()) return; D = d; D.at = new Date(); if (page === 'moves' && LIST.moves.page === 1) loadMoves(); draw(); } catch { /* 下一轮再试 */ }
+  try { const d = await call('/api/data'); if (!D || layers.length || popup || typing()) return; D = d; D.at = new Date(); if (page === 'moves' && LIST.moves.page === 1) loadMoves(); draw(); ON_LOAD.forEach(f => f()); } catch { /* 下一轮再试 */ }
 }
 document.addEventListener('visibilitychange', refresh); setInterval(refresh, 60000);

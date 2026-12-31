@@ -28,6 +28,9 @@ const CIRCLE = 'M16 1C7.729 1 1 7.729 1 16s6.729 15 15 15 15-6.729 15-15S24.271 
 const SORTED = 'M30 16a1 1 0 0 1-1 1H15a1 1 0 0 1 0-2h14a1 1 0 0 1 1 1Zm-5 5H15a1 1 0 1 0 0 2h10a1 1 0 1 0 0-2Zm-4 6h-6a1 1 0 1 0 0 2h6a1 1 0 1 0 0-2Zm-6-17a.999.999 0 0 0 .707-1.707l-5.646-5.646a1.501 1.501 0 0 0-2.121 0L2.294 8.293a.999.999 0 1 0 1.414 1.414l4.293-4.293V29a1 1 0 1 0 2 0V5.414l4.293 4.293a.997.997 0 0 0 .707.293Z';
 const ICON = {
   close: ['0 0 20 20', 'M17.8 16.2 11.59 10l6.21-6.21c.42-.46.39-1.17-.07-1.59-.43-.4-1.09-.4-1.52 0l-6.2 6.2-6.22-6.19c-.44-.44-1.15-.44-1.59 0-.44.44-.44 1.15 0 1.59l6.2 6.21-6.2 6.2c-.42.46-.39 1.17.07 1.59.43.4 1.09.4 1.52 0L10 11.59l6.2 6.2c.44.44 1.15.44 1.59 0 .44-.45.44-1.16 0-1.6Z'],
+  toggle: ['0 0 20 20', 'M18.71 5.29a.996.996 0 0 0-1.41 0l-7.29 7.29-7.3-7.29a.987.987 0 0 0-1.41-.02.987.987 0 0 0-.02 1.41l.02.02 7.65 7.65c.29.29.68.44 1.06.44s.77-.15 1.06-.44l7.65-7.65a.996.996 0 0 0 0-1.41Z'],
+  dash: ['0 0 32 32', 'M29 17H3a1 1 0 0 1 0-2h26a1 1 0 0 1 0 2Z'],
+  bell: ['0 0 32 32', 'M28.75 22v3.5c0 .689-.561 1.25-1.25 1.25h-7.521c.005.084.021.166.021.25 0 2.206-1.794 4-4 4s-4-1.794-4-4c0-.084.016-.166.021-.25H4.5c-.689 0-1.25-.561-1.25-1.25V22a.75.75 0 0 1 .75-.75c1.24 0 2.25-1.009 2.25-2.25v-4c0-4.826 3.528-8.833 8.138-9.605A2.482 2.482 0 0 1 13.5 3.5C13.5 2.122 14.621 1 16 1s2.5 1.122 2.5 2.5c0 .761-.349 1.436-.888 1.895 4.61.772 8.138 4.779 8.138 9.605v4c0 1.241 1.01 2.25 2.25 2.25a.75.75 0 0 1 .75.75Z'],
   caret: ['0 0 20 20', 'm17.65 8.76-6.674 5.72a1.496 1.496 0 0 1-.976.365c-.347 0-.694-.122-.978-.366l-6.673-5.72A1 1 0 0 1 3 7h14a1 1 0 0 1 .65 1.76Z'],
   check: ['0 0 20 20', 'M18.71 4.27c-.4-.38-1.03-.37-1.41.02L7 14.59 2.71 10.3l-.02-.02c-.4-.38-1.03-.37-1.41.02-.38.4-.37 1.03.02 1.41l4.65 4.65a1.499 1.499 0 0 0 2.12 0L18.72 5.71l.02-.02c.38-.4.37-1.03-.02-1.41Z'],
   first: ['0 0 20 20', 'M10 19a.997.997 0 0 1-.707-.293l-7.647-7.646c-.283-.284-.439-.66-.439-1.061s.156-.777.44-1.06l7.646-7.647a1 1 0 1 1 1.414 1.414L3.414 10l7.293 7.293A1 1 0 0 1 10 19Zm8.707-.293a1 1 0 0 0 0-1.414L11.414 10l7.293-7.293a1 1 0 1 0-1.414-1.414L9.646 8.939c-.283.284-.439.66-.439 1.061s.156.777.44 1.06l7.646 7.647a.997.997 0 0 0 1.414 0Z'],
@@ -99,6 +102,23 @@ const empty = (title, html, acts = '', o = {}) => `<div class="pf-v6-c-empty-sta
 const stack = (...parts) => `<div class="pf-v6-l-stack pf-m-gutter">${parts.filter(Boolean).map(p => `<div class="pf-v6-l-stack__item">${p}</div>`).join('')}</div>`;
 // 两栏网格，窄屏变一栏。第二项写成 [内容, 'pf-m-12-col'] 可以占整行
 const grid = (items, mod = 'pf-m-all-6-col-on-md') => `<div class="pf-v6-l-grid ${mod} pf-m-gutter">${items.filter(Boolean).map(x => { const [h, m] = [].concat(x); return `<div class="pf-v6-l-grid__item ${m || ''}">${h}</div>`; }).join('')}</div>`;
+
+/* 选项卡。items: [编号, 名称, 内容 HTML]，点一下只换显示哪块，不重画 */
+function tabset(name, items, now = items[0][0]) {
+  const id = newId();
+  return `<div><div class="pf-v6-c-tabs" role="region" aria-label="${esc(name)}"><ul class="pf-v6-c-tabs__list" role="tablist" aria-label="${esc(name)}">${items.map(([k, t]) => `<li class="pf-v6-c-tabs__item ${k === now ? 'pf-m-current' : ''}" role="presentation"><button type="button" class="pf-v6-c-tabs__link" role="tab" id="${id}-${k}" aria-controls="${id}-${k}-p" aria-selected="${k === now}" ${k === now ? '' : 'tabindex="-1"'} data-act="tab"><span class="pf-v6-c-tabs__item-text">${esc(t)}</span></button></li>`).join('')}</ul></div>${items.map(([k, , html]) => `<section class="pf-v6-c-tab-content" id="${id}-${k}-p" role="tabpanel" aria-labelledby="${id}-${k}" tabindex="0" ${k === now ? '' : 'hidden'}><div class="pf-v6-c-tab-content__body pf-m-padding">${html}</div></section>`).join('')}</div>`;
+}
+function pickTab(b, focus) {
+  for (const x of $$('[role="tab"]', b.closest('[role="tablist"]'))) {
+    const on = x === b; x.parentElement.classList.toggle('pf-m-current', on); x.setAttribute('aria-selected', on); if (on) x.removeAttribute('tabindex'); else x.tabIndex = -1;
+    document.getElementById(x.getAttribute('aria-controls')).hidden = !on;
+  }
+  if (focus) b.focus(); b.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+document.addEventListener('keydown', e => {
+  if (!e.target.matches?.('[role="tab"][data-act="tab"]')) return; const all = $$('[role="tab"]:enabled', e.target.closest('[role="tablist"]')), i = all.indexOf(e.target);
+  const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: all.length - 1 }[e.key]; if (to !== undefined) { e.preventDefault(); pickTab(all[(to + all.length) % all.length], true); }
+});
 
 /* ---------- 表单 ---------- */
 const helperItem = (html, kind) => `<div class="pf-v6-c-helper-text__item ${kind ? 'pf-m-' + kind : ''}">${kind ? `<span class="pf-v6-c-helper-text__item-icon">${icon(kind === 'error' ? 'danger' : kind)}</span>` : ''}<span class="pf-v6-c-helper-text__item-text">${kind ? `<span class="pf-v6-screen-reader">${SAY[kind === 'error' ? 'danger' : kind]}</span>` : ''}${html}</span></div>`;

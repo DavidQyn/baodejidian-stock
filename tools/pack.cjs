@@ -9,17 +9,18 @@ const PF = path.join(ROOT, 'node_modules', '@patternfly', 'patternfly');
 const { version } = JSON.parse(fs.readFileSync(path.join(PF, 'package.json'), 'utf8'));
 
 const COMPONENTS = [
-  'ActionList/action-list', 'Alert/alert', 'Alert/alert-group', 'Backdrop/backdrop', 'Brand/brand', 'Button/button', 'Card/card',
-  'ClipboardCopy/clipboard-copy', 'Content/content', 'DescriptionList/description-list', 'Divider/divider', 'EmptyState/empty-state',
-  'FileUpload/file-upload', 'Form/form', 'FormControl/form-control', 'HelperText/helper-text', 'InputGroup/input-group',
+  'ActionList/action-list', 'Alert/alert', 'Alert/alert-group', 'Badge/badge', 'Backdrop/backdrop', 'Brand/brand', 'Button/button', 'Card/card',
+  'ClipboardCopy/clipboard-copy', 'Content/content', 'DescriptionList/description-list', 'DataList/data-list', 'Divider/divider', 'Drawer/drawer', 'EmptyState/empty-state',
+  'FileUpload/file-upload', 'Form/form', 'FormControl/form-control', 'HelperText/helper-text', 'Icon/icon', 'InputGroup/input-group',
   'Label/label', 'Label/label-group', 'List/list', 'Login/login', 'Masthead/masthead', 'Menu/menu', 'MenuToggle/menu-toggle',
-  'ModalBox/modal-box', 'Nav/nav', 'Page/page', 'Pagination/pagination', 'Radio/radio', 'Skeleton/skeleton',
-  'SkipToContent/skip-to-content', 'Spinner/spinner', 'Table/table', 'Table/table-grid', 'TextInputGroup/text-input-group',
-  'Title/title', 'Toolbar/toolbar', 'Wizard/wizard',
+  'ModalBox/modal-box', 'Nav/nav', 'NotificationDrawer/notification-drawer', 'Page/page', 'Pagination/pagination', 'Radio/radio', 'Skeleton/skeleton',
+  'SkipToContent/skip-to-content', 'Spinner/spinner', 'Table/table', 'Table/table-grid', 'Tabs/tabs', 'TabContent/tab-content', 'TextInputGroup/text-input-group',
+  'Title/title', 'Toolbar/toolbar', 'Tooltip/tooltip', 'Wizard/wizard',
 ];
 const LAYOUTS = ['Bullseye/bullseye', 'Flex/flex', 'Gallery/gallery', 'Grid/grid', 'Stack/stack'];
 const files = [
   'patternfly-base.css', // 变量、官方重置样式、图标尺寸
+  'patternfly-charts.css', // 图表颜色
   ...COMPONENTS.map(f => `components/${f}.css`),
   ...LAYOUTS.map(f => `layouts/${f}.css`),
   'utilities/Text/text.css', 'utilities/Flex/flex.css',
@@ -27,7 +28,7 @@ const files = [
 
 // 这些样式名是脚本里拼出来的，扫描时看不到，要留着
 const KEEP = [/^pf-m-(success|danger|warning|info|green|blue|purple|orange|red|primary|secondary|link|plain|control|block|inline|sm|md|lg|xl|2xl|3xl|error)$/,
-  /^pf-m-(expanded|collapsed|selected|in-progress|first|prev|next|last)$/, /^pf-m-grid-(md|lg|xl)$/, /^pf-v6-c-(button|wizard)__/, /hamburger-icon/, /^pf-v6-u-text-color-status-(success|danger)$/];
+  /^pf-m-(expanded|collapsed|selected|in-progress|first|prev|next|last)$/, /^pf-m-grid-(md|lg|xl)$/, /^pf-v6-c-(button|wizard|notification-drawer)__/, /hamburger-icon/, /^pf-v6-u-text-color-status-(success|danger)$/];
 
 const NOTICE = `/*!
  * PatternFly ${version}  https://www.patternfly.org  只保留了本页用到的部分，由 tools/pack.cjs 生成，不要手改
