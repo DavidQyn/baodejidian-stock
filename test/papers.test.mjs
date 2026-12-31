@@ -2,7 +2,7 @@
 // 合同和送货单
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { boot, key } from './helper.mjs';
+import { boot, key, readBackup, writeBackup } from './helper.mjs';
 import { SAMPLE, capital, lineCents } from '../src/papers.js';
 
 test('大写金额：零的写法、角分、万和亿', () => {
@@ -12,20 +12,20 @@ test('大写金额：零的写法、角分、万和亿', () => {
 });
 test('金额用整数算，四舍五入到分', () => { assert.equal(lineCents(1005, 333), 335n); assert.equal(lineCents(500, 1), 1n); assert.equal(lineCents(499, 1), 0n); assert.equal(lineCents(999999999999, 99999999), 99999998999900000n); });
 
-const { team } = await boot(); const { admin, staff, sales, viewer } = await team();
+const { team } = await boot(); const { admin, staff, sales, viewer, recovery } = await team();
 const D = '2026-01-05', left = async (id = 1) => (await admin.ok('/api/paper/new?type=delivery&order=' + id)).lines.map(l => l.left);
 const qty = async id => (await admin.ok('/api/data')).items.find(i => i.id === id).qty;
 const ship = (n, more = {}) => ({ key: key(), type: 'delivery', order: 1, date: D, carrier: '示例物流', driver: '示例司机', note: '', post: true, lines: [{ line: 1, qty: String(n) }], ...more });
 const deal = (more = {}) => ({ key: key(), type: 'contract', order: 1, date: D, due: '2026-02-01', pay: SAMPLE.pay, terms: SAMPLE.terms, total: '1245.06', ...more });
 
 test('准备：用恢复备份放进客户、物料和订单', async () => {
-  const t = (cols, ...rows) => ({ cols, rows });
-  await admin.ok('/api/restore', { backup: { app: 'baodejidian-stock', version: 1, tables: {
+  const t = (cols, ...rows) => ({ cols, rows }), f = readBackup(await admin.ok('/api/backup'), recovery);
+  f.parts = [...Object.entries({
     items: t(['id', 'code', 'name', 'unit', 'qty', 'off'], [1, 'S-1', '示例外框', '件', 0, 0], [2, 'S-2', '示例钢料', 'kg', 0, 0]),
     customers: t(['id', 'name', 'user', 'ts'], [1, '示例客户甲', '老板', 1]),
     orders: t(['id', 'no', 'customer', 'title', 'ref', 'date', 'due', 'status', 'user', 'ts', 'key'], [1, 'DD20260105-001', 1, '示例订单', 'PO-1', D, '2026-02-01', 'open', '老板', 1, 'k1'], [2, 'DD20260105-002', 1, '示例取消', '', D, D, 'cancel', '老板', 1, 'k2'], [3, 'DD20260105-003', 1, '示例缺价', '', D, D, 'open', '老板', 1, 'k3']),
     order_lines: t(['id', 'ord', 'seq', 'name', 'item', 'qty', 'unit', 'price'], [1, 1, 1, '示例外框', 1, 10000, '件', 12345], [2, 1, 2, '示例支架', null, 2500, '件', 422], [3, 2, 1, '示例', null, 1000, '件', 1], [4, 3, 1, '示例没价', null, 1000, '件', null], [5, 3, 2, '示例钢料', 2, 1000, '件', null]),
-  } } });
+  }).map(([table, x]) => ({ table, ...x })), { end: true }]; await admin.ok('/api/restore', { backup: writeBackup(f) });
   await staff.ok('/api/doc', { key: key(), type: 'in', kind: '完工入库', date: D, lines: [{ item: 1, qty: '6' }] });
 });
 test('合同：金额后台算，和页面对不上就不开；示例条款有标记', async () => {
@@ -42,7 +42,7 @@ test('条款和公司资料：只有管理员能改，存库前加密，示例�
   await admin.ok('/api/paper/terms', { pay: '甲付款', terms: '第一条\n第二条', ok: true }); await admin.ok('/api/paper/company', { name: '示例公司', bank: '示例账号' });
   const { id } = await sales.ok('/api/paper', deal({ total: '1245.05', pay: '甲付款', terms: '第一条\n第二条' })), p = await sales.ok('/api/paper?id=' + id);
   assert.equal(p.body.sample, false); assert.equal(p.body.company.bank, '示例账号'); assert.equal(p.body.terms, '第一条\n第二条');
-  const raw = JSON.stringify(await admin.ok('/api/backup.json')); assert.ok(raw.includes('v1:')); assert.ok(!raw.includes('示例账号')); assert.ok(!raw.includes('第二条'));
+  const raw = JSON.stringify(readBackup(await admin.ok('/api/backup'), recovery).parts); assert.ok(raw.includes('v1.')); assert.ok(!raw.includes('示例账号')); assert.equal(raw.split('第二条').length, 2);
 });
 test('权限：仓管看不到合同、价格和联系方式，只看的人什么单都看不到', async () => {
   const all = await admin.ok('/api/papers'), ht = all.rows.find(r => r.type === 'contract');

@@ -39,7 +39,7 @@ const para = (v, label, max, need, field) => text(String(v ?? '').split(/\r\n?|\
 // 别的模块要用客户的联系方式（比如送货单上的地址），从这里读，调用前自己先查权限
 export async function readCustomer(d, env, id) {
   const c = await d.one('SELECT * FROM customers WHERE id=?', id); if (!c) return null;
-  const v = await Promise.all(FIELDS.map(k => open(env, 'customers.' + k, c[k + '_x'])));
+  const v = await Promise.all(FIELDS.map(k => open(env, 'customers.' + k, c[k + '_x'], c.key)));
   return { id: c.id, name: c.name, off: !!c.off, demo: !!c.demo, rev: c.rev, user: c.user, ts: c.ts, ...Object.fromEntries(FIELDS.map((k, i) => [k, v[i]])) };
 }
 
@@ -50,8 +50,8 @@ async function enquiryRows(d, me, cond, ...a) {
   return rows.map(r => ({ ...r, demo: !!r.demo, ...('amount' in r ? { amount: r.amount == null ? null : r.amount / 100 } : {}) }));
 }
 async function followRows(d, env, cond, id, before) {
-  const rows = await d.all(`SELECT f.id, f.enquiry, f.text_x, f.kind, f.user, f.ts, e.no enquiry_no FROM follows f LEFT JOIN enquiries e ON e.id=f.enquiry WHERE ${cond} ${before ? 'AND f.id<?' : ''} ORDER BY f.id DESC LIMIT 51`, id, ...(before ? [before] : []));
-  return { rows: await Promise.all(rows.slice(0, 50).map(async ({ text_x, ...r }) => ({ ...r, text: await open(env, 'follows.text', text_x) }))), more: rows.length > 50 };
+  const rows = await d.all(`SELECT f.id, f.enquiry, f.key, f.text_x, f.kind, f.user, f.ts, e.no enquiry_no FROM follows f LEFT JOIN enquiries e ON e.id=f.enquiry WHERE ${cond} ${before ? 'AND f.id<?' : ''} ORDER BY f.id DESC LIMIT 51`, id, ...(before ? [before] : []));
+  return { rows: await Promise.all(rows.slice(0, 50).map(async ({ text_x, key, ...r }) => ({ ...r, text: await open(env, 'follows.text', text_x, key) }))), more: rows.length > 50 };
 }
 
 /* ---------- 图纸 ---------- */
@@ -67,9 +67,9 @@ const sha256 = async x => new Uint8Array(await crypto.subtle.digest('SHA-256', t
 const usage = async d => ({ used: (await d.one(`SELECT ${USED} n`)).n, max: MAX_ALL });
 async function drawingRows(d, env, cond, id) {
   const [w, f] = await d.batch([d.q(`SELECT w.id, w.no, w.title, w.enquiry, w.demo, e.no enquiry_no FROM drawings w LEFT JOIN enquiries e ON e.id=w.enquiry WHERE ${cond} ORDER BY w.no LIMIT 500`, id),
-    d.q(`SELECT f.id, f.drawing, f.ver, f.ext, f.size, f.parts, f.note_x, f.user, f.ts, ${WHOLE} ok FROM drawing_files f JOIN drawings w ON w.id=f.drawing WHERE ${cond} ORDER BY f.ver DESC`, id)]);
+    d.q(`SELECT f.id, f.drawing, f.ver, f.ext, f.size, f.parts, f.file, f.note_x, f.user, f.ts, ${WHOLE} ok FROM drawing_files f JOIN drawings w ON w.id=f.drawing WHERE ${cond} ORDER BY f.ver DESC`, id)]);
   const by = new Map(w.results.map(x => [x.id, { ...x, demo: !!x.demo, files: [] }]));
-  for (const { drawing, note_x, ...x } of f.results) by.get(drawing)?.files.push({ ...x, ver: letter(x.ver), ok: !!x.ok, note: await open(env, 'drawing_files.note', note_x) });
+  for (const { drawing, note_x, file, ...x } of f.results) by.get(drawing)?.files.push({ ...x, ver: letter(x.ver), ok: !!x.ok, note: await open(env, 'drawing_files.note', note_x, file) });
   return [...by.values()];
 }
 const dropDrawings = (d, cond, ...a) => [d.q(`DELETE FROM drawing_chunks WHERE file IN (SELECT file FROM drawing_files WHERE drawing IN (SELECT id FROM drawings WHERE ${cond}))`, ...a), d.q(`DELETE FROM drawing_files WHERE drawing IN (SELECT id FROM drawings WHERE ${cond})`, ...a), d.q(`DELETE FROM drawings WHERE ${cond}`, ...a)];
@@ -82,8 +82,10 @@ export const routes = {
     return { rows: rows.map(r => (crm ? { ...r, off: !!r.off, demo: !!r.demo, next: r.next || '' } : { ...r, off: !!r.off })) };
   }],
   'POST /api/customer': ['crm', async ({ d, env, b, me }) => {
-    const name = text(b.name, '客户名称', 60, true, 'name'), v = await Promise.all(FIELDS.map(k => seal(env, 'customers.' + k, (k === 'note' ? para : text)(b[k], SECRET[k][0], SECRET[k][1], false, k)))), x = FIELDS.map(k => k + '_x');
-    const key = b.id == null && b.key != null ? keyOf(b.key) : null, old = key && await d.one('SELECT id FROM customers WHERE key=?', key); if (old) return old;
+    const name = text(b.name, '客户名称', 60, true, 'name'), plain = FIELDS.map(k => (k === 'note' ? para : text)(b[k], SECRET[k][0], SECRET[k][1], false, k)), x = FIELDS.map(k => k + '_x');
+    let key; if (b.id == null) { key = b.key != null ? keyOf(b.key) : crypto.randomUUID(); const old = await d.one('SELECT id FROM customers WHERE key=?', key); if (old) return old; }
+    else { key = (await d.one('SELECT key FROM customers WHERE id=?', intId(b.id)))?.key; if (!key) throw new Bad('这个客户已经被删了', 404); }
+    const v = await Promise.all(FIELDS.map((k, i) => seal(env, 'customers.' + k, plain[i], key)));
     try {
       if (b.id == null) return { id: (await d.run(`INSERT INTO customers(name,${x},key,user,ts) VALUES(?,?,?,?,?,?,?,?,?)`, name, ...v, key, me.name, Date.now())).meta.last_row_id };
       const id = intId(b.id), rev = b.rev == null ? null : Number(b.rev), r = await d.run(`UPDATE customers SET name=?, ${x.map(k => k + '=?')}, rev=rev+1 WHERE id=? AND (? IS NULL OR rev=?)`, name, ...v, id, rev, rev);
@@ -96,8 +98,8 @@ export const routes = {
   }],
   // 名单里要按联系人、电话找人时，一次读 100 个客户的
   'GET /api/contacts': ['crm', async ({ d, env, url }) => {
-    const rows = await d.all('SELECT id, contact_x, phone_x FROM customers WHERE id>? ORDER BY id LIMIT 101', Number(url.searchParams.get('after')) || 0), some = rows.slice(0, 100);
-    return { rows: await Promise.all(some.map(async c => ({ id: c.id, contact: await open(env, 'customers.contact', c.contact_x), phone: await open(env, 'customers.phone', c.phone_x) }))), more: rows.length > 100 };
+    const rows = await d.all('SELECT id, key, contact_x, phone_x FROM customers WHERE id>? ORDER BY id LIMIT 101', Number(url.searchParams.get('after')) || 0), some = rows.slice(0, 100);
+    return { rows: await Promise.all(some.map(async c => ({ id: c.id, contact: await open(env, 'customers.contact', c.contact_x, c.key), phone: await open(env, 'customers.phone', c.phone_x, c.key) }))), more: rows.length > 100 };
   }],
   'GET /api/customer': ['crm', async ({ d, env, url, me }) => {
     const id = intId(url.searchParams.get('id')), customer = await readCustomer(d, env, id); if (!customer) throw new Bad('找不到这个客户', 404);
@@ -123,21 +125,21 @@ export const routes = {
   }],
   'GET /api/enquiry': ['crm', async ({ d, env, url, me }) => {
     const id = intId(url.searchParams.get('id')), [e] = await enquiryRows(d, me, 'e.id=?', id); if (!e) throw new Bad('找不到这条询价', 404);
-    const raw = await d.one('SELECT detail_x, rev FROM enquiries WHERE id=?', id);
-    const [detail, customer, follows, drawings, space, orders] = await Promise.all([open(env, 'enquiries.detail', raw.detail_x), readCustomer(d, env, e.customer), followRows(d, env, 'f.enquiry=?', id), drawingRows(d, env, 'w.enquiry=?', id), usage(d), has(me, 'order') ? d.all('SELECT id, no, status FROM orders WHERE enquiry=? ORDER BY id', id) : []]);
+    const raw = await d.one('SELECT detail_x, rev, key FROM enquiries WHERE id=?', id);
+    const [detail, customer, follows, drawings, space, orders] = await Promise.all([open(env, 'enquiries.detail', raw.detail_x, raw.key), readCustomer(d, env, e.customer), followRows(d, env, 'f.enquiry=?', id), drawingRows(d, env, 'w.enquiry=?', id), usage(d), has(me, 'order') ? d.all('SELECT id, no, status FROM orders WHERE enquiry=? ORDER BY id', id) : []]);
     return { ...e, detail, rev: raw.rev, contact: customer.contact, phone: customer.phone, customer_off: customer.off, follows: follows.rows, more: follows.more, drawings, space, orders };
   }],
   'POST /api/enquiry': ['crm', async ({ d, env, b, me }) => {
     const title = text(b.title, '询价内容', 100, true, 'title'), due = day(b.due, '报价期限', { future: true, empty: true, field: 'due' }), next = day(b.next, '下次跟进', { future: true, empty: true, field: 'next' });
-    const detail = await seal(env, 'enquiries.detail', para(b.detail, '详细要求', 3000, false, 'detail')), money = has(me, 'money') && b.amount !== undefined, amount = money && String(b.amount ?? '').trim() ? cents(b.amount, '报价金额', 'amount') : null;
+    const plain = para(b.detail, '详细要求', 3000, false, 'detail'), money = has(me, 'money') && b.amount !== undefined, amount = money && String(b.amount ?? '').trim() ? cents(b.amount, '报价金额', 'amount') : null;
     if (b.id != null) {
-      const id = intId(b.id), rev = b.rev == null ? null : Number(b.rev);
-      const r = await d.run(`UPDATE enquiries SET title=?, due=?, next=?, detail_x=?, amount=CASE WHEN ? THEN ? ELSE amount END, rev=rev+1 WHERE id=? AND (? IS NULL OR rev=?)`, title, due, next, detail, money ? 1 : 0, amount, id, rev, rev);
+      const id = intId(b.id), rev = b.rev == null ? null : Number(b.rev), was = await d.one('SELECT key FROM enquiries WHERE id=?', id); if (!was) throw new Bad('这条询价已经被删了', 404);
+      const detail = await seal(env, 'enquiries.detail', plain, was.key), r = await d.run(`UPDATE enquiries SET title=?, due=?, next=?, detail_x=?, amount=CASE WHEN ? THEN ? ELSE amount END, rev=rev+1 WHERE id=? AND (? IS NULL OR rev=?)`, title, due, next, detail, money ? 1 : 0, amount, id, rev, rev);
       if (!r.meta.changes) throw await d.one('SELECT 1 x FROM enquiries WHERE id=?', id) ? new Bad('这条询价刚被别人改过，请关掉后重新打开再改', 409) : new Bad('这条询价已经被删了', 404);
       return { id };
     }
     const key = keyOf(b.key), old = () => d.one('SELECT id, no FROM enquiries WHERE key=?', key), customer = intId(b.customer, '客户'), p = noPrefix('XJ', today());
-    const was = await old(); if (was) return was;
+    const was = await old(); if (was) return was; const detail = await seal(env, 'enquiries.detail', plain, key);
     try {
       const r = await d.run(`INSERT INTO enquiries(no,customer,title,due,next,detail_x,amount,user,ts,key) SELECT ${NO('enquiries')},id,?,?,?,?,?,?,?,? FROM customers WHERE id=? AND off=0`, p, p, title, due, next, detail, amount, me.name, Date.now(), key, customer);
       if (!r.meta.changes) throw new Bad('这个客户已经停用或删掉了，请重新选', 409, { field: 'customer' });
@@ -147,10 +149,10 @@ export const routes = {
   'POST /api/enquiry/status': ['crm', async ({ d, env, b, me }) => {
     const id = intId(b.id), { from, status } = b; if (typeof status !== 'string' || typeof from !== 'string' || !Object.hasOwn(STATUS, status) || !Object.hasOwn(STATUS, from) || from === status) throw new Bad('状态不对，请刷新页面');
     const note = para(b.note, '说明', 1000, false, 'note'), over = status === 'won' || status === 'lost', next = over ? '' : b.next === undefined ? null : day(b.next, '下次跟进', { future: true, empty: true, field: 'next' });
-    const amount = has(me, 'money') && String(b.amount ?? '').trim() ? cents(b.amount, '报价金额', 'amount') : null, said = await seal(env, 'follows.text', `从“${STATUS[from]}”改成“${STATUS[status]}”${note ? '\n' + note : ''}`);
+    const amount = has(me, 'money') && String(b.amount ?? '').trim() ? cents(b.amount, '报价金额', 'amount') : null, key = crypto.randomUUID(), said = await seal(env, 'follows.text', `从“${STATUS[from]}”改成“${STATUS[status]}”${note ? '\n' + note : ''}`, key);
     try {
       await d.batch([d.guard('EXISTS(SELECT 1 FROM enquiries WHERE id=? AND status=?)', id, from), d.q('UPDATE enquiries SET status=?, next=COALESCE(?,next), amount=COALESCE(?,amount), rev=rev+1 WHERE id=?', status, next, amount, id),
-        d.q(`INSERT INTO follows(customer,enquiry,text_x,kind,user,ts) SELECT customer,id,?,'status',?,? FROM enquiries WHERE id=?`, said, me.name, Date.now(), id)]);
+        d.q(`INSERT INTO follows(customer,enquiry,text_x,key,kind,user,ts) SELECT customer,id,?,?,'status',?,? FROM enquiries WHERE id=?`, said, key, me.name, Date.now(), id)]);
     } catch (e) {
       if (!isErr(e, 'guard')) throw e; const now = await d.one('SELECT status FROM enquiries WHERE id=?', id); if (!now) throw new Bad('这条询价已经被删了', 404);
       if (now.status !== status) throw new Bad(`状态刚被别人改成“${STATUS[now.status]}”了，请刷新后再看`, 409); // 已经是要改的状态：重复提交，当作成功
@@ -168,7 +170,7 @@ export const routes = {
     const p = url.searchParams, e = p.get('enquiry'); return followRows(d, env, `f.${e ? 'enquiry' : 'customer'}=?`, intId(e || p.get('customer')), Number(p.get('before')) || 0);
   }],
   'POST /api/follow': ['crm', async ({ d, env, b, me }) => {
-    const key = keyOf(b.key), said = await seal(env, 'follows.text', para(b.text, '跟进内容', 1000, true, 'text')), enquiry = b.enquiry == null || b.enquiry === '' ? null : intId(b.enquiry, '询价');
+    const key = keyOf(b.key), said = await seal(env, 'follows.text', para(b.text, '跟进内容', 1000, true, 'text'), key), enquiry = b.enquiry == null || b.enquiry === '' ? null : intId(b.enquiry, '询价');
     const st = [enquiry ? d.q('INSERT INTO follows(customer,enquiry,text_x,key,user,ts) SELECT customer,id,?,?,?,? FROM enquiries WHERE id=?', said, key, me.name, Date.now(), enquiry) : d.q('INSERT INTO follows(customer,text_x,key,user,ts) SELECT id,?,?,?,? FROM customers WHERE id=?', said, key, me.name, Date.now(), intId(b.customer, '客户'))];
     if (enquiry && b.next !== undefined) st.push(d.q(`UPDATE enquiries SET next=?, rev=rev+1 WHERE id=? AND status IN ${OPEN}`, day(b.next, '下次跟进', { future: true, empty: true, field: 'next' }), enquiry));
     try { const [r] = await d.batch(st); if (!r.meta.changes) throw new Bad('这条记录已经被删了，请刷新页面', 404); } catch (e) { if (!isErr(e, 'follows.key')) throw e; }
@@ -190,7 +192,7 @@ export const routes = {
     const name = text(b.name, '文件名', 200, true), ext = (/\.([a-z0-9]{2,4})$/i.exec(name)?.[1] || '').toLowerCase(); if (!EXT.includes(ext)) throw new Bad(`只能传这些格式：${EXT.join('、')}`);
     const size = Number(b.size); if (!Number.isSafeInteger(size) || size <= 0) throw new Bad('这个文件是空的'); if (size > MAX_FILE) throw new Bad('一个文件最大 10 MB');
     const parts = Math.ceil(size / PART); if (!Array.isArray(b.hashes) || b.hashes.length !== parts || b.hashes.some(h => !/^[0-9a-f]{64}$/.test(h))) throw new Bad('文件校验码不对，请重新选文件');
-    const no = text(b.no, '图号', 60, !drawing, 'no'), title = text(b.title, '图名', 100, false, 'title'), note = await seal(env, 'drawing_files.note', text(b.note, '版本说明', 200, false, 'note')), nameX = await seal(env, 'drawing_files.name', name), sha = await sha256(b.hashes.join(''));
+    const no = text(b.no, '图号', 60, !drawing, 'no'), title = text(b.title, '图名', 100, false, 'title'), note = await seal(env, 'drawing_files.note', text(b.note, '版本说明', 200, false, 'note'), file), nameX = await seal(env, 'drawing_files.name', name, file), sha = await sha256(b.hashes.join(''));
     // 顺手清掉 6 小时前没传完的
     await d.batch([d.q('DELETE FROM uploads WHERE ts<?', Date.now() - 6 * 3600e3), d.q('DELETE FROM drawing_chunks WHERE file NOT IN (SELECT file FROM uploads) AND file NOT IN (SELECT file FROM drawing_files)')]);
     if (!await d.one('SELECT 1 x FROM customers WHERE id=?', customer)) throw new Bad('这个客户已经被删了', 404);
@@ -235,7 +237,7 @@ export const routes = {
     const id = intId(url.searchParams.get('id')), n = Number(url.searchParams.get('n')) || 0, r = await d.one('SELECT f.file, f.name_x, f.ver, w.no, hex(c.data) data FROM drawing_files f JOIN drawings w ON w.id=f.drawing LEFT JOIN drawing_chunks c ON c.file=f.file AND c.seq=? WHERE f.id=?', n, id);
     if (!r) throw new Bad('这个文件已经被删了', 404); if (!r.data) throw new Bad('只有图纸记录，没有文件。备份里不包含图纸文件，请重新上传。', 404);
     if (n === 0) await audit(d, by, '下载图纸', `${r.no} 版本 ${letter(r.ver)}`).run();
-    return new Response(await openBytes(env, chunkAt(r.file, n), Uint8Array.fromHex(r.data)), { headers: { 'Content-Type': 'application/octet-stream', 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(await open(env, 'drawing_files.name', r.name_x)).replace(/['()*]/g, c => '%' + c.charCodeAt(0).toString(16))}` } });
+    return new Response(await openBytes(env, chunkAt(r.file, n), Uint8Array.fromHex(r.data)), { headers: { 'Content-Type': 'application/octet-stream', 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(await open(env, 'drawing_files.name', r.name_x, r.file)).replace(/['()*]/g, c => '%' + c.charCodeAt(0).toString(16))}` } });
   }],
   'POST /api/drawing/delete': ['admin', async ({ d, b, by }) => {
     const id = intId(b.id), w = await d.one('SELECT no FROM drawings WHERE id=?', id); if (!w) return {};
@@ -246,12 +248,15 @@ export const routes = {
   'POST /api/crm/demo': ['admin', async ({ d, env, me }) => {
     const t = Date.now(), at = n => today(t + n * 864e5), C = [['示例客户甲', '示例联系人一', '000-0000-0001'], ['示例客户乙', '示例联系人二', '000-0000-0002'], ['示例客户丙', '示例联系人三', '000-0000-0003']];
     const E = [[0, '示例电池包外框 50 件', 'new', at(5), at(1), 2], [0, '示例铝合金支架 200 件', 'quoting', at(3), at(0), 3], [1, '示例钣金外壳 30 件', 'quoted', at(-1), at(-1), 6, 1280000], [1, '示例机加工底板 80 件', 'won', '', '', 15, 960000], [2, '示例焊接框架 10 件', 'lost', '', '', 20, 450000]];
-    const detail = await seal(env, 'enquiries.detail', '示例数据，不是真的客户要求。\n材料：示例材料\n表面：示例处理'), said = await seal(env, 'follows.text', '示例跟进：已经和客户确认了数量。'), st = [d.guard('NOT EXISTS(SELECT 1 FROM customers)')];
-    for (const [name, who, tel] of C) st.push(d.q('INSERT INTO customers(name,contact_x,phone_x,email_x,address_x,note_x,demo,user,ts) VALUES(?,?,?,?,?,?,1,?,?)', name, await seal(env, 'customers.contact', who), await seal(env, 'customers.phone', tel), await seal(env, 'customers.email', 'demo@example.com'), await seal(env, 'customers.address', '示例地址'), await seal(env, 'customers.note', '示例数据'), me.name, t));
+    const detail = '示例数据，不是真的客户要求。\n材料：示例材料\n表面：示例处理', said = '示例跟进：已经和客户确认了数量。', st = [d.guard('NOT EXISTS(SELECT 1 FROM customers)')];
+    for (const [name, who, tel] of C) {
+      const key = 'demo-' + crypto.randomUUID(), v = await Promise.all([who, tel, 'demo@example.com', '示例地址', '示例数据'].map((t, i) => seal(env, 'customers.' + FIELDS[i], t, key)));
+      st.push(d.q('INSERT INTO customers(name,contact_x,phone_x,email_x,address_x,note_x,key,demo,user,ts) VALUES(?,?,?,?,?,?,?,1,?,?)', name, ...v, key, me.name, t));
+    }
     for (const [c, title, s, due, next, ago, amount] of E) {
       const ts = t - ago * 864e5, p = noPrefix('XJ', today(ts)), key = 'demo-' + crypto.randomUUID();
-      st.push(d.q(`INSERT INTO enquiries(no,customer,title,status,due,next,detail_x,amount,demo,user,ts,key) SELECT ${NO('enquiries')},id,?,?,?,?,?,?,1,?,?,? FROM customers WHERE name=?`, p, p, title, s, due, next, detail, amount ?? null, me.name, ts, key, C[c][0]));
-      if (s !== 'new') st.push(d.q('INSERT INTO follows(customer,enquiry,text_x,user,ts) SELECT customer,id,?,?,? FROM enquiries WHERE key=?', said, me.name, ts + 36e5, key));
+      st.push(d.q(`INSERT INTO enquiries(no,customer,title,status,due,next,detail_x,amount,demo,user,ts,key) SELECT ${NO('enquiries')},id,?,?,?,?,?,?,1,?,?,? FROM customers WHERE name=?`, p, p, title, s, due, next, await seal(env, 'enquiries.detail', detail, key), amount ?? null, me.name, ts, key, C[c][0]));
+      if (s !== 'new') st.push(d.q('INSERT INTO follows(customer,enquiry,text_x,key,user,ts) SELECT customer,id,?,?,?,? FROM enquiries WHERE key=?', await seal(env, 'follows.text', said, key), key, me.name, ts + 36e5, key));
     }
     try { await d.batch(st); } catch (e) { if (isErr(e, 'guard')) throw new Bad('已经有客户了，不能再放示例数据', 409); throw e; } return {};
   }],

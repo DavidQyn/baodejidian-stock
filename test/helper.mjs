@@ -2,18 +2,19 @@
 // 测试共用：起一个本地的 Workers + D1，每个测试文件各用各的空数据库
 import { after } from 'node:test';
 import assert from 'node:assert/strict';
-import { pbkdf2Sync } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHash, hkdfSync, pbkdf2Sync, randomBytes } from 'node:crypto';
 import { unstable_startWorker } from 'wrangler';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-export const PEPPER = 'p'.repeat(40), CODE = 'setup-code-123', PASS = 'abcdefghij';
-export async function boot() {
-  const dir = mkdtempSync(path.join(tmpdir(), 'kucun-'));
-  const w = await unstable_startWorker({ config: 'wrangler.jsonc', dev: { persist: dir, server: { port: 0 }, inspector: false, logLevel: 'error', watch: false }, bindings: { PEPPER: { type: 'plain_text', value: PEPPER }, SETUP_CODE: { type: 'plain_text', value: CODE } } });
+export const PEPPER = 'test-only-Pepper-0123456789-abcdefgh', CODE = 'setup-code-123', PASS = 'abcdefghij';
+// 传 dir 和 pepper 可以用同一个数据库、换一把主密钥再开一次
+export async function boot({ dir = mkdtempSync(path.join(tmpdir(), 'kucun-')), pepper = PEPPER } = {}) {
+  const w = await unstable_startWorker({ config: 'wrangler.jsonc', dev: { persist: dir, server: { port: 0 }, inspector: false, logLevel: 'error', watch: false }, bindings: { PEPPER: { type: 'plain_text', value: pepper }, SETUP_CODE: { type: 'plain_text', value: CODE } } });
   const base = String(await w.url).replace(/\/$/, '');
-  after(async () => { await w.dispose(); rmSync(dir, { recursive: true, force: true }); });
+  let on = true; const stop = async () => { if (on) { on = false; await w.dispose(); } };
+  after(async () => { await stop(); rmSync(dir, { recursive: true, force: true }); });
   class Client {
     cookie = '';
     async go(method, url, body, headers = {}) {
@@ -22,15 +23,28 @@ export async function boot() {
     }
     get = u => this.go('GET', u); post = (u, b = {}, h) => this.go('POST', u, b, h);
     async ok(u, b) { const r = b ? await this.post(u, b) : await this.get(u); assert.equal(r.s, 200, JSON.stringify(r.o)); return r.o; }
-    async pass(name, p) { const { salt, iter } = await this.ok('/api/salt', { name }); assert.equal(iter, 600000); return pbkdf2Sync(p, Buffer.from(salt, 'hex'), 1000, 32, 'sha256').toString('base64url'); } // 测试里少算几次，省时间
+    // 测试里少算几次，省时间。pass 是登录用的，fresh 是设新密码用的（次数.盐.结果）
+    async pass(name, p) { const { salt, iter } = await this.ok('/api/salt', { name }); assert.equal(iter, 600000); return kdf(p, salt); }
+    fresh(name, p) { const salt = createHash('sha256').update(name + p).digest('hex').slice(0, 32); return `600000.${salt}.${kdf(p, salt)}`; }
     async login(name, p, as, otp) { return this.post('/api/login', { name, pass: await this.pass(name, p), as, otp }); }
   }
   // 建好管理员，再按权限各建一个账号并登录：const { admin, staff, sales, viewer } = await team()
   async function team() {
-    const c = { admin: new Client() }; await c.admin.ok('/api/setup', { code: CODE, name: '老板', pass: await c.admin.pass('老板', PASS) });
-    for (const role of ['staff', 'sales', 'viewer']) { await c.admin.ok('/api/user', { name: role, role, pass: await c.admin.pass(role, PASS) }); c[role] = new Client(); assert.equal((await c[role].login(role, PASS, 'staff')).s, 200); }
+    const c = { admin: new Client() }; c.recovery = (await c.admin.ok('/api/setup', { code: CODE, name: '老板', pass: c.admin.fresh('老板', PASS) })).recovery;
+    for (const role of ['staff', 'sales', 'viewer']) { await c.admin.ok('/api/user', { name: role, role, pass: c.admin.fresh(role, PASS) }); c[role] = new Client(); assert.equal((await c[role].login(role, PASS, 'staff')).s, 200); }
     return c;
   }
-  return { Client, base, team };
+  return { Client, base, team, dir, stop };
 }
+const kdf = (p, salt) => pbkdf2Sync(p, Buffer.from(salt, 'hex'), 1000, 32, 'sha256').toString('base64url');
 export const key = () => crypto.randomUUID();
+
+/* ---------- 备份文件：照格式自己解一遍、包一遍，好查里面的内容和做假数据 ---------- */
+const hkdf = (secret, info) => Buffer.from(hkdfSync('sha256', secret, 'baodejidian-stock', info, 32));
+const gcmOpen = (k, aad, u) => { const c = createDecipheriv('aes-256-gcm', k, u.subarray(0, 12)); c.setAAD(Buffer.from(aad)); c.setAuthTag(u.subarray(-16)); return Buffer.concat([c.update(u.subarray(12, -16)), c.final()]); };
+const gcmSeal = (k, aad, b) => { const iv = randomBytes(12), c = createCipheriv('aes-256-gcm', k, iv); c.setAAD(Buffer.from(aad)); return Buffer.concat([iv, c.update(b), c.final(), c.getAuthTag()]); };
+export function readBackup(text, code) {
+  const [first, ...rest] = text.trimEnd().split('\n'), head = JSON.parse(first), root = gcmOpen(hkdf(code.replaceAll('-', ''), 'recover-v1'), `vault|spare|${head.vault.id}`, Buffer.from(head.vault.spare, 'base64')), k = hkdf(root.subarray(32), 'field-v1');
+  return { head, k, parts: rest.map((l, i) => JSON.parse(gcmOpen(k, `backup|${head.at}|${i}`, Buffer.from(l, 'base64').subarray(5)))) };
+}
+export const writeBackup = ({ head, k, parts }) => [JSON.stringify(head), ...parts.map((p, i) => Buffer.concat([Buffer.from([1]), Buffer.from(head.vault.id, 'hex'), gcmSeal(k, `backup|${head.at}|${i}`, JSON.stringify(p))]).toString('base64'))].join('\n') + '\n';

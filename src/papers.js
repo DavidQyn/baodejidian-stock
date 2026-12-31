@@ -35,7 +35,7 @@ const para = (v, label, max, field) => {
 const same = t => t.pay === SAMPLE.pay && t.terms === SAMPLE.terms;
 async function settings(d, env) {
   const r = Object.fromEntries((await d.all("SELECT k,v FROM meta WHERE k IN ('paper_company','paper_terms')")).map(x => [x.k, x.v]));
-  const t = r.paper_terms ? JSON.parse(r.paper_terms) : { ...SAMPLE, ok: false }, c = r.paper_company ? JSON.parse(await open(env, 'meta.paper_company', r.paper_company)) : {};
+  const t = r.paper_terms ? JSON.parse(r.paper_terms) : { ...SAMPLE, ok: false }, c = r.paper_company ? JSON.parse(await open(env, 'meta.paper_company', r.paper_company, '')) : {};
   return { company: Object.fromEntries(Object.keys(COMPANY).map(k => [k, c[k] || ''])), pay: t.pay, terms: t.terms, sample: !t.ok || same(t) };
 }
 
@@ -60,7 +60,7 @@ export function capital(n) {
 /* ---------- 读订单 ---------- */
 async function readOrder(d, id) {
   const [o, l, p] = await d.batch([
-    d.q('SELECT o.id,o.no,o.title,o.ref,o.date,o.due,o.status,o.customer,o.demo OR c.demo demo,c.name,c.contact_x,c.phone_x,c.address_x FROM orders o JOIN customers c ON c.id=o.customer WHERE o.id=?', id),
+    d.q('SELECT o.id,o.no,o.title,o.ref,o.date,o.due,o.status,o.customer,o.demo OR c.demo demo,c.key ckey,c.name,c.contact_x,c.phone_x,c.address_x FROM orders o JOIN customers c ON c.id=o.customer WHERE o.id=?', id),
     d.q('SELECT l.*, i.qty have, i.unit iunit, i.code, i.name iname, i.off FROM order_lines l LEFT JOIN items i ON i.id=l.item WHERE l.ord=? ORDER BY l.seq,l.id', id),
     d.q("SELECT no,type FROM papers WHERE ord=? AND status='issued' ORDER BY id", id),
   ]);
@@ -82,7 +82,7 @@ const priced = lines => {
 const byKey = (d, key) => d.one('SELECT id,no FROM papers WHERE key=?', key);
 const insert = (d, x) => { const p = noPrefix(TYPES[x.type][0], x.date); return d.q(`INSERT INTO papers(no,type,customer,ord,date,body_x,stock,demo,user,ts,key) SELECT ${NO('papers')},?,?,?,?,?,(SELECT id FROM docs WHERE key=?),?,?,?,?`, p, p, x.type, x.o.customer, x.o.id, x.date, x.body, x.stockKey || '', x.o.demo ? 1 : 0, x.me.name, Date.now(), x.key); };
 async function snapshot(env, o, company) {
-  const [contact, phone, address] = await Promise.all(['contact', 'phone', 'address'].map(k => open(env, 'customers.' + k, o[k + '_x'])));
+  const [contact, phone, address] = await Promise.all(['contact', 'phone', 'address'].map(k => open(env, 'customers.' + k, o[k + '_x'], o.ckey)));
   return { v: 1, company, customer: { name: o.name, contact, phone, address }, order: { no: o.no, ref: o.ref, title: o.title } };
 }
 async function contract({ d, env, b, me, by }) {
@@ -91,7 +91,7 @@ async function contract({ d, env, b, me, by }) {
   const pay = para(b.pay, '付款方式', 500, 'pay'), terms = para(b.terms, '其他条款', 5000, 'terms');
   const { o, lines } = await readOrder(d, intId(b.order, '订单')), { rows, sum } = priced(lines), set = await settings(d, env);
   if (cents(b.total, '合计') !== Number(sum)) throw new Bad('订单里的数量或单价刚改过，请回到第一步重新选订单', 409);
-  const body = await seal(env, 'papers.body', JSON.stringify({ ...await snapshot(env, o, set.company), lines: rows, total: Number(sum) / 100, capital: capital(sum), due, pay, terms, sample: set.sample || same({ pay, terms }) }));
+  const body = await seal(env, 'papers.body', JSON.stringify({ ...await snapshot(env, o, set.company), lines: rows, total: Number(sum) / 100, capital: capital(sum), due, pay, terms, sample: set.sample || same({ pay, terms }) }), key);
   try { await d.batch([d.guard("EXISTS(SELECT 1 FROM orders WHERE id=? AND status<>'cancel')", o.id), insert(d, { type: 'contract', o, date, body, me, key }), audit(d, by, '开合同', o.no)]); }
   catch (e) { const r = await byKey(d, key); if (r) return r; if (isErr(e, 'guard_ok')) throw new Bad('这张订单刚被取消，不能再开单', 409); throw e; }
   return byKey(d, key);
@@ -106,7 +106,7 @@ async function delivery({ d, env, b, me, by }) {
   const bad = over(now); if (bad) throw bad;
   const { name, address, phone } = (await settings(d, env)).company, go = JSON.stringify(now.map(l => [l.id, ask.get(l.id), l.item, l.name, l.unit]));
   const post = b.post ? now.filter(canPost).map(l => ({ item: l.item, qty: -ask.get(l.id) })) : [], stockKey = post.length ? key + '-ck' : '';
-  const body = await seal(env, 'papers.body', JSON.stringify({ ...await snapshot(env, o, { name, address, phone }), lines: now.map(l => ({ line: l.id, name: l.name, drawing: l.drawing, qty: ask.get(l.id) / 1000, unit: l.unit })), carrier, driver, note }));
+  const body = await seal(env, 'papers.body', JSON.stringify({ ...await snapshot(env, o, { name, address, phone }), lines: now.map(l => ({ line: l.id, name: l.name, drawing: l.drawing, qty: ask.get(l.id) / 1000, unit: l.unit })), carrier, driver, note }), key);
   const st = [
     d.guard("EXISTS(SELECT 1 FROM orders WHERE id=? AND status<>'cancel')", o.id),
     d.guard('(SELECT count(*) FROM json_each(?) j JOIN order_lines l ON l.id=j.value->>0 WHERE l.ord=? AND l.sent+(j.value->>1)<=l.qty AND l.item IS (j.value->>2) AND l.name=j.value->>3 AND l.unit=j.value->>4)=?', go, o.id, now.length),
@@ -129,11 +129,11 @@ async function delivery({ d, env, b, me, by }) {
 async function cancel({ d, env, b, me, by }) {
   const key = keyOf(b.key), x = await d.one('SELECT * FROM papers WHERE id=?', intId(b.id)); if (!x || !mayType(me, x.type)) throw new Bad('找不到这张单', 404);
   const gone = r => { if (r.void_key === key) return { no: r.no }; throw new Bad('这张单已经作废过了', 409); }; if (x.status !== 'issued') return gone(x);
-  const note = await seal(env, 'papers.void', text(b.note, '作废原因', 300, true, 'note'));
+  const note = await seal(env, 'papers.void', text(b.note, '作废原因', 300, true, 'note'), x.key);
   const st = [d.q("UPDATE papers SET status='void', void_x=?, void_user=?, void_ts=?, void_key=? WHERE id=? AND status='issued'", note, me.name, Date.now(), key, x.id), d.guard('EXISTS(SELECT 1 FROM papers WHERE id=? AND void_key=?)', x.id, key)];
   let back = [];
   if (x.type === 'delivery') {
-    const go = JSON.stringify(JSON.parse(await open(env, 'papers.body', x.body_x)).lines.map(l => [l.line, Math.round(l.qty * 1000)]));
+    const go = JSON.stringify(JSON.parse(await open(env, 'papers.body', x.body_x, x.key)).lines.map(l => [l.line, Math.round(l.qty * 1000)]));
     st.push(d.guard('(SELECT count(*) FROM json_each(?) j JOIN order_lines l ON l.id=j.value->>0 WHERE l.ord=? AND l.sent>=j.value->>1)=json_array_length(?)', go, x.ord, go),
       d.q('UPDATE order_lines SET sent=sent-(SELECT j.value->>1 FROM json_each(?1) j WHERE j.value->>0=order_lines.id) WHERE id IN (SELECT value->>0 FROM json_each(?1))', go),
       d.q("INSERT INTO order_logs(ord,act,note,user,ts) VALUES(?,'送货单作废',?,?,?)", x.ord, x.no, me.name, Date.now()));
@@ -171,10 +171,10 @@ export const routes = {
     return { rows: rows.slice(0, 100).map(rowOut), more: rows.length > 100 };
   }],
   'GET /api/paper': ['order', async ({ d, env, url, me }) => {
-    const id = intId(url.searchParams.get('id')), r = await d.one(ROW.replace('SELECT ', 'SELECT p.body_x,p.void_x,p.void_user,p.void_ts,') + ' WHERE p.id=?', id); if (!r || !mayType(me, r.type)) throw new Bad('找不到这张单', 404);
-    const { body_x, void_x, ...x } = r, body = JSON.parse(await open(env, 'papers.body', body_x));
+    const id = intId(url.searchParams.get('id')), r = await d.one(ROW.replace('SELECT ', 'SELECT p.key,p.body_x,p.void_x,p.void_user,p.void_ts,') + ' WHERE p.id=?', id); if (!r || !mayType(me, r.type)) throw new Bad('找不到这张单', 404);
+    const { body_x, void_x, key, ...x } = r, body = JSON.parse(await open(env, 'papers.body', body_x, key));
     if (!has(me, 'crm')) body.customer = { name: body.customer.name, hidden: true }; // 联系方式只给业务和管理员
-    return { ...rowOut(x), body, void_note: await open(env, 'papers.void', void_x) };
+    return { ...rowOut(x), body, void_note: await open(env, 'papers.void', void_x, key) };
   }],
   // 开单时选订单用。left：还有没有没送完的
   'GET /api/paper/orders': ['order', async ({ d, url, me }) => {
@@ -193,7 +193,7 @@ export const routes = {
   'GET /api/paper/settings': ['admin', async ({ d, env }) => settings(d, env)],
   'POST /api/paper/company': ['admin', async ({ d, env, b, by }) => {
     const c = Object.fromEntries(Object.entries(COMPANY).map(([k, [t, n]]) => [k, text(b[k], t, n, false, k)]));
-    await d.batch([d.q("INSERT INTO meta(k,v) VALUES('paper_company',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", await seal(env, 'meta.paper_company', JSON.stringify(c))), audit(d, by, '修改公司资料')]); return {};
+    await d.batch([d.q("INSERT INTO meta(k,v) VALUES('paper_company',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", await seal(env, 'meta.paper_company', JSON.stringify(c), '')), audit(d, by, '修改公司资料')]); return {};
   }],
   'POST /api/paper/terms': ['admin', async ({ d, b, by }) => {
     const t = { pay: para(b.pay, '付款方式', 500, 'pay'), terms: para(b.terms, '其他条款', 5000, 'terms'), ok: b.ok === true };
@@ -209,10 +209,10 @@ export const routes = {
     const l = lines.find(i => i.sent < i.qty), left = l.qty - l.sent; await delivery({ ...x, b: { key: key + '-s', order: o.id, date, carrier: '示例物流', driver: '示例司机', note: '示例数据', post: false, lines: [{ line: l.id, qty: String((left > 1000 ? Math.floor(left / 2000) * 1000 : left) / 1000) }] } }); return {};
   }],
   'POST /api/papers/demo/clear': ['admin', async ({ d, env, by }) => {
-    const rows = await d.all("SELECT p.id,p.no,p.type,p.status,p.body_x,p.stock FROM papers p WHERE p.demo=1"), live = rows.filter(r => r.status === 'issued' && r.type === 'delivery');
+    const rows = await d.all("SELECT p.id,p.no,p.type,p.status,p.key,p.body_x,p.stock FROM papers p WHERE p.demo=1"), live = rows.filter(r => r.status === 'issued' && r.type === 'delivery');
     const s = live.find(r => r.stock); if (s) throw new Bad(`${s.no} 扣过库存，请先作废它，再清示例数据`, 409);
     const st = [d.guard("(SELECT json_group_array(id||status) FROM (SELECT id,status FROM papers WHERE demo=1 ORDER BY id))=?", JSON.stringify(rows.map(r => r.id + r.status)))];
-    for (const r of live) st.push(d.q('UPDATE order_lines SET sent=MAX(0,sent-(SELECT j.value->>1 FROM json_each(?1) j WHERE j.value->>0=order_lines.id)) WHERE id IN (SELECT value->>0 FROM json_each(?1))', JSON.stringify(JSON.parse(await open(env, 'papers.body', r.body_x)).lines.map(l => [l.line, Math.round(l.qty * 1000)]))));
+    for (const r of live) st.push(d.q('UPDATE order_lines SET sent=MAX(0,sent-(SELECT j.value->>1 FROM json_each(?1) j WHERE j.value->>0=order_lines.id)) WHERE id IN (SELECT value->>0 FROM json_each(?1))', JSON.stringify(JSON.parse(await open(env, 'papers.body', r.body_x, r.key)).lines.map(l => [l.line, Math.round(l.qty * 1000)]))));
     try { await d.batch([...st, d.q('DELETE FROM papers WHERE demo=1'), audit(d, by, '清掉示例单据')]); } catch (e) { if (isErr(e, 'guard_ok')) throw new Bad('示例单据刚有变动，请再点一次', 409); throw e; } return {};
   }],
 };

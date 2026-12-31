@@ -3,10 +3,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
-import { boot, key } from './helper.mjs';
+import { boot, key, readBackup } from './helper.mjs';
 
 const { team, base } = await boot();
-const { admin, staff, sales, viewer } = await team();
+const { admin, staff, sales, viewer, recovery } = await team();
 let cust;
 
 test('客户：重复提交只记一次，名称不能重，没权限的人只看到名称', async () => {
@@ -70,8 +70,8 @@ test('通知：过期的跟进、放了一天的新询价，只给能看的人',
   assert.ok((await get(sales)).some(n => n.level === 'danger' && n.hash === '#enquiries/' + id)); assert.equal((await get(staff)).length, 0);
 });
 test('备份里没有图纸文件和明文；恢复后图纸标明没有文件', async () => {
-  backup = await admin.ok('/api/backup.json'); const s = JSON.stringify(backup); for (const x of ['示例联系人', '000-0000', '打过电话', '示例.pdf']) assert.ok(!s.includes(x), x); assert.ok(!backup.tables.drawing_chunks && !backup.tables.uploads); assert.ok(s.length < 60000);
-  const { admin: a2 } = await (await boot()).team(); await a2.ok('/api/restore', { backup }); const r = await a2.ok('/api/customer?id=' + cust);
+  backup = await admin.ok('/api/backup'); const { parts } = readBackup(backup, recovery), s = JSON.stringify(parts); for (const x of ['示例联系人', '000-0000', '打过电话', '示例.pdf']) assert.ok(!s.includes(x), x); assert.ok(!parts.some(p => ['drawing_chunks', 'uploads'].includes(p.table))); assert.ok(backup.length < 90000);
+  const { admin: a2 } = await (await boot()).team(); await a2.ok('/api/restore', { backup, recovery }); const r = await a2.ok('/api/customer?id=' + cust);
   assert.equal(r.customer.contact, '示例联系人'); assert.ok(r.drawings[0].files.every(f => !f.ok)); assert.equal(r.space.used, 0); assert.equal((await a2.get('/api/drawing/file?id=' + r.drawings[0].files[0].id)).s, 404);
 });
 test('示例数据：放进去、清掉，自己录的留着', async () => {
