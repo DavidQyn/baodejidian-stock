@@ -1,31 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-only
-// 用本地的 Workers + D1 跑一遍真实接口：npm test
-import test, { after, before } from 'node:test';
+// 登录和库存接口：npm test
+import test from 'node:test';
 import assert from 'node:assert/strict';
-import { pbkdf2Sync, createHmac } from 'node:crypto';
-import { unstable_startWorker } from 'wrangler';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
+import { createHmac } from 'node:crypto';
+import { boot, key } from './helper.mjs';
 
-let w, base; const dir = mkdtempSync(path.join(tmpdir(), 'kucun-'));
-before(async () => {
-  w = await unstable_startWorker({ config: 'wrangler.jsonc', dev: { persist: dir, server: { port: 0 }, inspector: false, logLevel: 'error', watch: false }, bindings: { PEPPER: { type: 'plain_text', value: 'p'.repeat(40) }, SETUP_CODE: { type: 'plain_text', value: 'setup-code-123' } } });
-  base = String(await w.url).replace(/\/$/, '');
-});
-after(async () => { await w?.dispose(); rmSync(dir, { recursive: true, force: true }); });
-export const key = () => crypto.randomUUID();
-class Client {
-  cookie = '';
-  async go(method, url, body, headers = {}) {
-    const r = await fetch(base + url, { method, headers: { ...(body ? { 'Content-Type': 'application/json', Origin: base } : {}), Cookie: this.cookie, ...headers }, body: body && JSON.stringify(body) });
-    const c = r.headers.get('set-cookie'); if (c) this.cookie = c.split(';')[0]; const t = await r.text(); let o; try { o = JSON.parse(t); } catch { o = t; } return { s: r.status, o, h: r.headers };
-  }
-  get = u => this.go('GET', u); post = (u, b = {}, h) => this.go('POST', u, b, h);
-  async ok(u, b) { const r = b ? await this.post(u, b) : await this.get(u); assert.equal(r.s, 200, JSON.stringify(r.o)); return r.o; }
-  async pass(name, p) { const { salt, iter } = await this.ok('/api/salt', { name }); assert.equal(iter, 600000); return pbkdf2Sync(p, Buffer.from(salt, 'hex'), 1000, 32, 'sha256').toString('base64url'); } // 测试里少算几次，省时间
-  async login(name, p, as, otp) { return this.post('/api/login', { name, pass: await this.pass(name, p), as, otp }); }
-}
+const { Client } = await boot();
 const admin = new Client(), staff = new Client(), out = new Client();
 const qty = async (code, c = admin) => (await c.ok('/api/data')).items.find(i => i.code === code)?.qty;
 const doc = (type, item, n, more = {}) => ({ key: key(), type, kind: type === 'in' ? '采购入库' : '生产领料', date: '2026-01-05', lines: [{ item, qty: String(n), batch: '' }], ...more });
@@ -73,7 +53,10 @@ test('导入、导出防公式、备份和恢复要对得上', async () => {
   assert.equal((await staff.ok('/api/import', { key: k, rows })).n, 2); assert.equal((await staff.ok('/api/import', { key: k, rows })).again, true); assert.equal(await qty('D-1'), 3.25);
   const csv = await staff.ok('/api/items.csv'); assert.match(csv, /"'=1\+1"/); assert.match(csv, /"乙""b"/); assert.match(csv, /,3\.25,/); assert.match(await staff.ok('/api/moves.csv?q=RK'), /采购入库/);
   const backup = await admin.ok('/api/backup.json'); assert.ok(!JSON.stringify(backup).includes('pass')); assert.equal((await admin.post('/api/restore', { backup })).s, 409);
-  globalThis.saved = backup;
+  const fresh = await boot(), { admin: a2 } = await fresh.team(); await a2.ok('/api/restore', { backup });
+  const before = (await admin.ok('/api/data')).items, now = (await a2.ok('/api/data')).items; assert.deepEqual(now, before);
+  assert.deepEqual((await a2.ok('/api/moves')).rows, (await admin.ok('/api/moves')).rows);
+  const f3 = await boot(), { admin: a3 } = await f3.team(), x = backup.tables.items; x.rows[0][x.cols.indexOf('qty')] += 1; assert.equal((await a3.post('/api/restore', { backup })).s, 400); assert.equal((await a3.ok('/api/data')).items.length, 0);
 });
 test('动态码：开启后要填，同一个码不能用两次；试太多次会锁', async () => {
   const s = new Client(); await admin.ok('/api/user', { name: 'otp人', role: 'sales', pass: await admin.pass('otp人', 'abcdefghij') }); await s.login('otp人', 'abcdefghij', 'staff');
