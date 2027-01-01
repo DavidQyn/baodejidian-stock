@@ -9,7 +9,7 @@ const PF = path.join(ROOT, 'node_modules', '@patternfly', 'patternfly');
 const { version } = JSON.parse(fs.readFileSync(path.join(PF, 'package.json'), 'utf8'));
 
 const COMPONENTS = [
-  'AboutModalBox/about-modal-box', 'ActionList/action-list', 'Alert/alert', 'Alert/alert-group', 'Avatar/avatar', 'Badge/badge', 'Backdrop/backdrop', 'Brand/brand', 'Breadcrumb/breadcrumb', 'Button/button', 'Card/card', 'Check/check',
+  'AboutModalBox/about-modal-box', 'Accordion/accordion', 'ActionList/action-list', 'Alert/alert', 'Alert/alert-group', 'Avatar/avatar', 'Badge/badge', 'Backdrop/backdrop', 'Brand/brand', 'Breadcrumb/breadcrumb', 'Button/button', 'Card/card', 'Check/check',
   'ClipboardCopy/clipboard-copy', 'Content/content', 'DescriptionList/description-list', 'DataList/data-list', 'Divider/divider', 'Drawer/drawer', 'EmptyState/empty-state', 'ExpandableSection/expandable-section',
   'FileUpload/file-upload', 'Form/form', 'FormControl/form-control', 'HelperText/helper-text', 'Icon/icon', 'InputGroup/input-group',
   'Label/label', 'Label/label-group', 'List/list', 'Login/login', 'Masthead/masthead', 'Menu/menu', 'MenuToggle/menu-toggle',
@@ -28,7 +28,7 @@ const files = [
 
 // 这些样式名是脚本里拼出来的，扫描时看不到，要留着
 const KEEP = [/^pf-m-(success|danger|warning|info|green|blue|purple|orange|red|primary|secondary|link|plain|control|block|inline|sm|md|lg|xl|2xl|3xl|error|indeterminate)$/,
-  /^pf-m-(gray|orangered|yellow|teal|colorful)$/, /^pf-m-(expanded|collapsed|selected|in-progress|first|prev|next|last)$/, /^pf-m-grid-(md|lg|xl)$/, /^pf-v6-c-(button|wizard|notification-drawer|progress|progress-stepper|multiple-file-upload|expandable-section|data-list)__/, /hamburger-icon/, /^pf-v6-u-text-color-status-(success|danger)$/];
+  /^pf-m-(gray|orangered|yellow|teal|colorful)$/, /^pf-m-(expanded|collapsed|selected|in-progress|first|prev|next|last)$/, /^pf-m-grid-(md|lg|xl)$/, /^pf-v6-c-(accordion|button|wizard|notification-drawer|progress|progress-stepper|multiple-file-upload|expandable-section|data-list)__/, /hamburger-icon/, /^pf-v6-u-text-color-status-(success|danger)$/];
 
 const NOTICE = `/*!
  * PatternFly ${version}  https://www.patternfly.org  只保留了本页用到的部分，由 tools/pack.cjs 生成，不要手改

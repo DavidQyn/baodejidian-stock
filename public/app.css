@@ -62,7 +62,18 @@ svg.pf-v6-c-avatar { display: block; }
 /* 设置列表：头尾的线不要，下面接的内容和名称对齐 */
 .set-list { border-block-start: 0; } .set-list > .pf-v6-c-data-list__item:last-child { border-block-end: 0; }
 .set-list select { inline-size: 15rem; max-inline-size: 100%; }
-.set-below { padding-block-end: var(--pf-t--global--spacer--md); }
+.pf-v6-c-card .pf-v6-c-data-list.pf-m-compact { --pf-v6-c-data-list--m-compact--FontSize: var(--pf-t--global--font--size--body--default); }
+.set-list.pf-m-compact > .pf-v6-c-data-list__item:first-child > .pf-v6-c-data-list__item-row { margin-block-start: calc(var(--pf-t--global--spacer--sm) * -1); }
+.set-list.pf-m-compact > .pf-v6-c-data-list__item:last-child > .pf-v6-c-data-list__item-row:last-child { margin-block-end: calc(var(--pf-t--global--spacer--sm) * -1); }
+.set-list .pf-v6-c-data-list__item-content { align-items: center; }
+.set-below > .pf-v6-c-data-list > :last-child { border-block-end: 0; }
+.two .pf-v6-c-card { block-size: auto; }
+.long { overflow-wrap: anywhere; }
+@media (min-width: 62rem) { .pf-v6-c-table__td.act { text-align: end; } }
+/* 版本列表：收起时一行一版 */
+.ver { inline-size: 100%; display: flex; flex-wrap: wrap; column-gap: var(--pf-t--global--spacer--md); align-items: baseline; text-align: start; }
+.ver-day, .ver-n { font-weight: var(--pf-t--global--font--weight--body--default); color: var(--pf-t--global--text--color--subtle); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ver-say { flex: 1 1 12rem; min-inline-size: 0; font-weight: var(--pf-t--global--font--weight--body--default); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .ver-say[hidden] { display: none; } .ver-n { margin-inline-start: auto; }
 /* 主题菜单每组的小标题 */
 .theme-title { margin-block-end: var(--pf-t--global--spacer--sm); font-weight: var(--pf-t--global--font--weight--body--bold); }
 /* 玻璃：PatternFly 把各块变成半透明，后面要有颜色才看得出来 */
@@ -104,3 +115,14 @@ form:not(:has([name="place"][value="away"]:checked)) [data-away] { display: none
 .engineered.engineered { height: 64px; content: url(/engineered-light.svg); } .pf-v6-theme-dark .engineered.engineered { content: url(/engineered-dark.svg); }
 /* 选好的文件名，太长就换行 */
 .picked { min-width: 0; overflow-wrap: anywhere; }
+/* 宽屏收起、打开左边栏：边栏滑出去，右边同时变宽，合成一个动作。中途再点一下，从当时的位置往回走 */
+@media (min-width: 75rem) {
+  .pf-v6-c-page:has(> .pf-v6-c-page__sidebar.pf-m-collapsed) { grid-template-columns: 0rem 1fr; }
+  .pf-v6-c-page__sidebar.pf-m-collapsed { max-width: none; transform: translateX(-100%); }
+  .pf-v6-c-page__sidebar.pf-m-collapsed + .pf-v6-c-page__main-container.pf-v6-c-page__main-container, .pf-v6-c-page__sidebar.pf-m-collapsed + .pf-v6-c-page__drawer.pf-v6-c-page__drawer { grid-area: main; }
+}
+@media (min-width: 75rem) and (prefers-reduced-motion: no-preference) {
+  .pf-v6-c-page { transition: grid-template-columns 360ms cubic-bezier(.45, 0, .15, 1); }
+  .pf-v6-c-page__sidebar { transition: transform 360ms cubic-bezier(.45, 0, .15, 1); }
+  .pf-v6-c-page__main-container, .pf-v6-c-page__drawer { transition: margin-inline-start 360ms cubic-bezier(.45, 0, .15, 1); }
+}

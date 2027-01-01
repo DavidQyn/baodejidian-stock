@@ -111,9 +111,10 @@ const empty = (title, html, acts = '', o = {}) => `<div class="pf-v6-c-empty-sta
 const stack = (...parts) => `<div class="pf-v6-l-stack pf-m-gutter">${parts.filter(Boolean).map(p => `<div class="pf-v6-l-stack__item">${p}</div>`).join('')}</div>`;
 // 两栏网格，窄屏变一栏。第二项写成 [内容, 'pf-m-12-col'] 可以占整行
 // 设置项：一行一件事，左边名称、状态、说明，右边按钮（手机上换到下面），再往下可以接一段内容。PatternFly 的 Data list
-const setRow = (title, text, buttons = '', { state = '', pic = '', below = '' } = {}) => { const X = 'pf-v6-c-data-list', id = newId(); return `<li class="${X}__item" aria-labelledby="${id}"><div class="${X}__item-row"><div class="${X}__item-content">${pic ? `<div class="${X}__cell pf-m-icon">${pic}</div>` : ''}<div class="${X}__cell"><div class="pf-v6-l-flex pf-m-space-items-sm pf-m-align-items-center"><strong id="${id}">${esc(title)}</strong>${state}</div>${text}</div>${buttons ? `<div class="${X}__cell pf-m-no-fill pf-m-align-right">${buttons}</div>` : ''}</div></div>${below ? `<section class="set-below" aria-label="${esc(title)}">${below}</section>` : ''}</li>`; };
-const setList = (title, rows) => card(title, `<ul class="pf-v6-c-data-list set-list" role="list" aria-label="${esc(title)}">${rows.filter(Boolean).join('')}</ul>`);
-const narrow = (...cards) => grid(cards, 'pf-m-all-12-col pf-m-all-10-col-on-lg pf-m-all-8-col-on-2xl');
+const setRow = (title, text, buttons = '', { state = '', pic = '', below = '' } = {}) => { const X = 'pf-v6-c-data-list', id = newId(); return `<li class="${X}__item" aria-labelledby="${id}"><div class="${X}__item-row"><div class="${X}__item-content">${pic ? `<div class="${X}__cell pf-m-icon">${pic}</div>` : ''}<div class="${X}__cell"><div class="pf-v6-l-flex pf-m-space-items-sm pf-m-align-items-center"><strong id="${id}">${esc(title)}</strong>${state}</div>${small(text)}</div>${buttons ? `<div class="${X}__cell pf-m-no-fill pf-m-align-right">${buttons}</div>` : ''}</div></div>${below ? `<section class="set-below" aria-label="${esc(title)}">${below}</section>` : ''}</li>`; };
+const setList = (title, rows) => card(title, `<ul class="pf-v6-c-data-list pf-m-compact set-list" role="list" aria-label="${esc(title)}">${rows.filter(Boolean).join('')}</ul>`);
+// 宽屏分两栏，左窄右宽，各按自己的内容高；窄了就一列。even 是两栏一样宽
+const two = (left, right, even) => `<div class="two">${grid([[left, even ? 'pf-m-6-col-on-xl' : 'pf-m-5-col-on-xl pf-m-4-col-on-2xl'], [right, even ? 'pf-m-6-col-on-xl' : 'pf-m-7-col-on-xl pf-m-8-col-on-2xl']], 'pf-m-all-12-col')}</div>`;
 const grid = (items, mod = 'pf-m-all-6-col-on-md') => `<div class="pf-v6-l-grid ${mod} pf-m-gutter">${items.filter(Boolean).map(x => { const [h, m] = [].concat(x); return `<div class="pf-v6-l-grid__item ${m || ''}">${h}</div>`; }).join('')}</div>`;
 
 /* 选项卡。items: [编号, 名称, 内容 HTML]，点一下只换显示哪块，不重画 */
@@ -191,6 +192,7 @@ function validate(form, extra) {
 /* ---------- 表格 ----------
    cols: { t 标题, c 单元格函数, sort 排序名, mod 样式 }；o：list 列表名，state 排序状态，grid 几时变卡片，row 行属性 */
 function table(name, cols, rows, o = {}) {
+  if (rows && !rows.length && o.none) return o.none; // 没有内容就不露空表头
   // tip：标题旁边加一个问号，说明这一栏是什么
   const help = (c, html) => (c.tip ? `<div class="pf-v6-c-table__column-help">${html}<span class="pf-v6-c-table__column-help-action">${tipMark(c.tip)}</span></div>` : html);
   const th = c => {
@@ -198,7 +200,7 @@ function table(name, cols, rows, o = {}) {
     const on = o.state.sort === c.sort, asc = o.state.dir > 0;
     return `<th class="pf-v6-c-table__th pf-v6-c-table__sort ${c.tip ? 'pf-m-help' : ''} ${on ? 'pf-m-selected' : ''} ${c.mod || ''}" role="columnheader" aria-sort="${on ? (asc ? 'ascending' : 'descending') : 'none'}" scope="col">${help(c, `<button type="button" class="pf-v6-c-table__button" data-act="sort" data-list="${o.list}" data-key="${c.sort}"><span class="pf-v6-c-table__button-content"><span class="pf-v6-c-table__text">${esc(c.t)}</span><span class="pf-v6-c-table__sort-indicator">${icon(on ? (asc ? 'up' : 'down') : 'unsorted')}</span></span></button>`)}</th>`;
   };
-  const td = (c, r) => `<td class="pf-v6-c-table__td ${c.td || c.mod || ''}" role="cell"${c.t ? ` data-label="${esc(c.t)}"` : ''}><div>${c.c(r)}</div></td>`;
+  const td = (c, r) => `<td class="pf-v6-c-table__td ${c.td || c.mod || ''}${c.t ? '' : ' act'}" role="cell"${c.t ? ` data-label="${esc(c.t)}"` : ''}><div>${c.c(r)}</div></td>`;
   const body = rows === null
     ? Array.from({ length: 6 }, () => `<tr class="pf-v6-c-table__tr" role="row">${cols.map(c => `<td class="pf-v6-c-table__td" role="cell"${c.t ? ` data-label="${esc(c.t)}"` : ''}><div class="pf-v6-c-skeleton pf-m-text-sm"></div></td>`).join('')}</tr>`).join('')
     : rows.length ? rows.map(r => `<tr class="pf-v6-c-table__tr" role="row">${cols.map(c => td(c, r)).join('')}</tr>`).join('')

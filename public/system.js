@@ -9,8 +9,6 @@ ON_LOGOUT.push(() => Object.assign(SYS, { vers: null, backups: null, off: false 
 PAGES.at(-1)[1].push(['versions', '版本管理', 3]);
 const outLink = (to, text) => `<a href="${esc(to)}" target="_blank" rel="noopener">${esc(text)}</a>`;
 const sizeOf = n => (n < 1048576 ? `${fmt(Math.max(1, Math.round(n / 1024)))} KB` : `${fmt(Math.round(n / 104857.6) / 10)} MB`);
-// 一行状态：左边是状态，右边是说明，下面一行小字
-const sysRow = (kind, state, text, sub) => [state, `${kind ? status(text, kind) : text}${sub ? small(sub) : ''}`];
 
 /* ---------- 版本管理：版本就是 Git 的 tag，说明写在 versions.json 里 ---------- */
 // 页面打开时是哪一版。后台更新以后，页面还是旧的，要刷新才换
@@ -24,17 +22,19 @@ async function loadVersions() {
 VIEW.versions = () => {
   const s = SYS.vers, me = myVersion(); if (!s) { queueMicrotask(loadVersions); return head('正在查有没有新版本', '') + section(`<div class="pf-v6-c-empty-state"><div class="pf-v6-c-empty-state__content">${spinner()}</div></div>`); }
   const live = s.list[0]?.v || me, prev = s.list[1], fresh = live !== me, coming = s.newest && verNum(s.newest.v) > verNum(live);
-  const now = coming ? sysRow('info', '检查结果', `${s.newest.v} 正在上线`, `测试通过后会自动换上，一般几分钟。很久没好，可以看${outLink(REPO + '/actions', '测试结果')}。`)
-    : fresh ? sysRow('info', '检查结果', `可以更新到 ${live}`, '后台已经换好了，点“更新”重新打开页面就行。') : s.newest ? sysRow('success', '检查结果', '已经是最新版') : sysRow('warning', '检查结果', '查不到有没有新版本', '后台连不上 GitHub，正在用的版本不受影响。');
-  return head(`正在用 ${esc(me)}。新版本测试通过后自动上线，您的数据不会动。`, actions([fresh && btn(`更新到 ${live}`, 'reload', { kind: 'primary' }), btn('再查一次', 'versions-check')]))
-    + section(narrow(card('版本', describe([['正在用', `${esc(me)}${small(outLink(`${REPO}/releases/tag/v${me}`, '在 GitHub 上看'))}`], now], '')),
-      setList('退回', [setRow('退回上一版', prev ? `新版本有问题时用。会换回 ${esc(prev.v)}，库存、订单这些数据留着不动。` : '现在只有这一个版本，没有可以退的。', prev ? btn('怎么退回', 'versions-back') : '')])))
-    + section(table('每个版本改了什么', [
-      { t: '版本', mod: 'pf-m-width-15', c: x => `${esc(x.v)} ${x.v === live ? label('正在用', 'green') : ''}` }, { t: '日期', mod: 'pf-m-width-15', c: x => esc(x.day) }, { t: '改了什么', c: verNotes },
-      { t: 'Git 标签', mod: 'pf-m-width-15', c: x => outLink(`${REPO}/releases/tag/v${x.v}`, 'v' + x.v) },
-    ], coming ? [s.newest, ...s.list] : s.list));
+  const [kind, now, more] = coming ? ['info', `${s.newest.v} 正在上线`, `测试通过后会自动换上，一般几分钟。很久没好，可以看${outLink(REPO + '/actions', '测试结果')}。`]
+    : fresh ? ['info', `可以更新到 ${live}`, '后台已经换好了，点“更新”重新打开页面就行。'] : s.newest ? ['success', '已经是最新版', '新版本测试通过后自动上线，您的数据不会动。'] : ['warning', '查不到有没有新版本', '后台连不上 GitHub，正在用的版本不受影响。'];
+  const X = 'pf-v6-c-accordion', open = SYS.open ??= new Set([(coming ? s.newest : s.list[0])?.v]);
+  const one = x => { const on = open.has(x.v), id = `ver-${x.v.replaceAll('.', '-')}`; return `<div class="${X}__item ${on ? 'pf-m-expanded' : ''}"><h2><button class="${X}__toggle" type="button" id="${id}" data-act="version-open" data-v="${esc(x.v)}" aria-expanded="${on}"><span class="${X}__toggle-text"><span class="ver"><strong>${esc(x.v)}</strong><span class="ver-day">${esc(x.day)}</span><span class="ver-say" data-say ${on ? 'hidden' : ''}>${esc(x.notes[0])}</span><span class="ver-n">${x.v === live ? label('正在用', 'green') : ''} ${x.notes.length} 条</span></span></span><span class="${X}__toggle-icon">${icon('caret')}</span></button></h2><div class="${X}__expandable-content" ${on ? '' : 'hidden'}><div class="${X}__expandable-content-body">${stack(verNotes(x), outLink(`${REPO}/releases/tag/v${x.v}`, '在 GitHub 上看这一版'))}</div></div></div>`; };
+  return head('每个版本改了什么，都记在这里。', '')
+    + section(`<div class="pf-v6-c-card"><div class="pf-v6-c-card__body"><div class="pf-v6-l-flex pf-m-align-items-center pf-m-row-gap-md"><div class="pf-v6-l-flex__item pf-m-flex-1 ver-now"><div class="pf-v6-l-flex pf-m-space-items-sm pf-m-align-items-center"><strong>正在用 ${esc(me)}</strong>${status(now, kind)}</div>${small(more)}</div><div class="pf-v6-l-flex__item">${actions([fresh && btn(`更新到 ${live}`, 'reload', { kind: 'primary' }), btn('再查一次', 'versions-check'), prev && btn('退回上一版', 'versions-back', { kind: 'link' })])}</div></div></div></div>`)
+    + section(`<div class="${X} pf-m-bordered">${(coming ? [s.newest, ...s.list] : s.list).map(one).join('')}</div>`);
 };
 Object.assign(ACT, {
+  'version-open'(b) {
+    const v = b.dataset.v, on = !SYS.open.has(v), it = b.closest('.pf-v6-c-accordion__item'); if (on) SYS.open.add(v); else SYS.open.delete(v);
+    it.classList.toggle('pf-m-expanded', on); b.setAttribute('aria-expanded', on); $('[data-say]', b).hidden = on; $('.pf-v6-c-accordion__expandable-content', it).hidden = !on;
+  },
   async 'versions-check'(b) { busy(b, true); await loadVersions(); },
   'versions-back'() {
     const prev = SYS.vers.list[1];
@@ -50,14 +50,14 @@ async function loadBackups() {
 }
 VIEW.backup = () => {
   const full = D.items.length, l = SYS.backups, last = l?.[0]; if (!l) queueMicrotask(loadBackups);
-  return head('每天凌晨自动备份到云端。建议每月再下载一份，存到自己的电脑上。', '') + section(narrow(setList('备份', [
-    setRow('自动备份', SYS.off ? '这个系统没有配云端的备份空间，请先自己下载。' : `每天凌晨 2 点（北京时间）做一份，留 15 天，每个月第一份留半年。${small(l ? last ? `最近一次：${stamp(last.at)}，${sizeOf(last.size)}` : '还没有做过，今天凌晨会做第一份' : '正在读取')}`, SYS.off ? '' : btn('现在备份一份', 'backup-now'), { state: SYS.off ? status('还没有接上', 'warning') : '' }),
+  return head('每天凌晨自动备份到云端。建议每月再下载一份，存到自己的电脑上。', '') + section(two(setList('做备份和恢复', [
+    setRow('自动备份', SYS.off ? '这个系统没有配云端的备份空间，请先自己下载。' : `每天凌晨 2 点（北京时间）做一份，留 15 天，每个月第一份留半年。${small(l ? last ? `最近一次：${stamp(last.at)}，${sizeOf(last.size)}` : '还没有做过' : '正在读取')}`, SYS.off ? '' : btn('现在备份一份', 'backup-now'), { state: SYS.off ? status('还没有接上', 'warning') : '' }),
     setRow('下载到自己的电脑', '里面有库存、客户、询价、订单和单据，整个文件是加密的。<strong>不包含图纸文件</strong>，图纸请自己另外留一份。恢复到新系统时要用恢复码。', btn('下载备份', 'backup')),
-    setRow('从备份恢复', full ? '只能恢复到空的库存里。现在已经有物料了，不能恢复。' : '选以前下载的备份文件，再点“恢复”。', full ? '' : btn('恢复', 'restore', { attrs: pickedBackup ? '' : 'disabled' }), { below: full ? '' : dropBox('json', '.kucun', '文件名以 .kucun 结尾', pickedBackup?.name) }),
-  ]))) + (SYS.off ? '' : section(table('云端的备份', [
+    setRow('从备份恢复', full ? '只能恢复到空的库存里。现在已经有物料了，不能恢复。' : '用以前下载的备份文件恢复。只能恢复到空的库存里。', full ? '' : btn('恢复', 'restore')),
+  ]), card('云端的备份', SYS.off ? '还没有接上云端的备份空间。' : table('云端的备份', [
     { t: '时间', c: x => stamp(x.at) }, { t: '大小', c: x => sizeOf(x.size) }, { t: '怎么来的', c: x => (x.by ? `${label('手动')} ${esc(x.by)}` : label('自动', 'blue')) }, { t: '留到', c: x => stamp(x.until).slice(0, 10) },
     { say: '操作', c: x => btn('下载', 'backup-get', { kind: 'link inline', data: { at: x.at } }) },
-  ], l, { none: empty('还没有备份', '每天凌晨会自动做一份，也可以现在就做。', '', { size: 'pf-m-sm' }) })));
+  ], l, { none: '还没有备份。每天凌晨会自动做一份，也可以现在就做。' }))));
 };
 const segText = (b, n, all) => { $(`.${B}__text`, b).textContent = `第 ${n} 段${all ? `，共 ${all} 段` : ''}`; };
 Object.assign(ACT, {
@@ -85,5 +85,5 @@ ACT.about = () => {
     ['授权', `代码用 ${outLink(`${REPO}/blob/main/LICENSE`, 'AGPL-3.0')}。谁改了这套代码、放到网上给人用，就要把改过的源代码也给他们。宝德机电的名称和标志、David Qiu 的个人商标、文案、照片和数据不在内。`],
     ['源代码', outLink(`${REPO}/tree/v${myVersion()}`, `DavidQyn/baodejidian-stock，版本 ${myVersion()}`)],
   ];
-  openLayer(`<div class="pf-v6-c-modal-box pf-m-lg about" role="dialog" aria-modal="true" aria-labelledby="${id}"><div class="pf-v6-c-about-modal-box"><div class="pf-v6-c-about-modal-box__brand"><img class="pf-v6-c-about-modal-box__brand-image engineered" src="/engineered-light.svg" alt="Engineered by David Qiu"></div><div class="pf-v6-c-about-modal-box__close">${iconBtn('close', 'close', '关闭')}</div><div class="pf-v6-c-about-modal-box__header"><h1 class="pf-v6-c-title pf-m-4xl" id="${id}">宝德机电 库存管理系统</h1></div><div class="pf-v6-c-about-modal-box__content"><div class="pf-v6-c-about-modal-box__body">${describe(rows, 'pf-m-horizontal')}</div><p class="pf-v6-c-about-modal-box__strapline">宝德机电内部使用。来图代工，长期做新能源汽车电池包的金属外框架。</p></div></div></div>`);
+  openLayer(`<div class="pf-v6-c-modal-box pf-m-lg about" role="dialog" aria-modal="true" aria-labelledby="${id}"><div class="pf-v6-c-about-modal-box"><div class="pf-v6-c-about-modal-box__brand"><a class="engineered-link" href="https://github.com/DavidQyn" target="_blank" rel="noopener" aria-label="Engineered by David Qiu，在 GitHub 上看"><img class="pf-v6-c-about-modal-box__brand-image engineered" src="/engineered-light.svg" alt=""></a></div><div class="pf-v6-c-about-modal-box__close">${iconBtn('close', 'close', '关闭')}</div><div class="pf-v6-c-about-modal-box__header"><h1 class="pf-v6-c-title pf-m-4xl" id="${id}">宝德机电 库存管理系统</h1></div><div class="pf-v6-c-about-modal-box__content"><div class="pf-v6-c-about-modal-box__body">${describe(rows, 'pf-m-horizontal')}</div><p class="pf-v6-c-about-modal-box__strapline">宝德机电内部使用。来图代工，长期做新能源汽车电池包的金属外框架。</p></div></div></div>`);
 };

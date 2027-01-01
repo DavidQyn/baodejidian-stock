@@ -375,8 +375,9 @@ const VIEW = {
   me() {
     const on = D.me.otp;
     if (!mine) queueMicrotask(loadMine); if (!passkeys) queueMicrotask(loadKeys);
-    return head(`${esc(D.me.name)}，${ROLES[D.me.role]}${mine?.last ? `。上次登录：${stamp(mine.last.ts)}，${esc(mine.last.at)}。不是您的话，请马上改密码` : ''}`, '') + (D.me.role === 'sales' && !on ? section(alertBox('warning', '建议开启动态码', '您能看到客户和价格。开了动态码，别人就算知道密码也登录不了。')) : '') + section(narrow(
-      setList('个人资料', [avatarRow()]),
+    const facts = describe([['上次登录', mine?.last ? `${stamp(mine.last.ts)}${small('不是您的话，请马上改密码。')}` : mine ? '这是第一次' : spinner('md')], ['从哪里', mine?.last && `<span class="long">${esc(mine.last.at)}</span>`], ['在线设备', can('admin') && '<a href="#sessions">看哪些设备登录着</a>']], '');
+    return head('头像、密码和登录方式都在这里改。', '') + (D.me.role === 'sales' && !on ? section(alertBox('warning', '建议开启动态码', '您能看到客户和价格。开了动态码，别人就算知道密码也登录不了。')) : '') + section(two(
+      card('个人资料', stack(avatarRow(), facts)),
       setList('登录和安全', [
         setRow('密码', '改密码后，其他手机和电脑上会自动退出。', btn('改密码', 'pass')),
         setRow('动态码', '登录时除了密码，还要填手机上显示的 6 位数字。', on ? (D.me.role === 'admin' ? '' : btn('关闭', 'otp-off', { kind: 'link' }) + ' ') + btn('换手机', 'otp-on') : btn('开启', 'otp-on'), { state: on ? status('已开启', 'success') : label('没有开启') }),
@@ -561,8 +562,8 @@ async function readFile(input, f = input.files[0]) {
   }
   if (kind === 'sheet') return sheetFile(f, buf);
   const t = new TextDecoder().decode(buf);
-  if (t.startsWith('{"app":"baodejidian-stock"')) pickedBackup = { name: f.name, data: t }; else { pickedBackup = null; toast('danger', '这不是备份文件，请重新选'); }
-  draw();
+  if (t.startsWith('{"app":"baodejidian-stock"')) pickedBackup = { name: f.name, data: t }; else { pickedBackup = null; return toast('danger', '这不是备份文件，请重新选'); }
+  close(); restoreBox(false);
 }
 
 /* ---------- 入库、出库：分三步填 ---------- */
@@ -809,8 +810,8 @@ const ACT = {
     } catch (e) { throw new Error(`备份没有下载完，没有存成文件。${e.message}`); } finally { if (b.isConnected) busy(b, false); }
   },
   file: b => $('[data-file]', b.closest('.pf-v6-c-file-upload, [data-filebox]')).click(),
-  'file-clear'(b) { if (b.dataset.kind === 'json') { pickedBackup = null; return draw(); } if (b.dataset.kind === 'sheet') return ACT['sheet-no'](); const box = b.closest('.pf-v6-c-file-upload'); $('[data-file-name]', box).value = ''; const t = $('[data-paste]', box); t.value = ''; previewPaste(t); t.focus(); },
-  restore: () => restoreBox(false),
+  'file-clear'(b) { if (b.dataset.kind === 'sheet') return ACT['sheet-no'](); const box = b.closest('.pf-v6-c-file-upload'); $('[data-file-name]', box).value = ''; const t = $('[data-paste]', box); t.value = ''; previewPaste(t); t.focus(); },
+  restore: () => modal('从备份恢复', stack('<p>选以前下载的备份文件。选好以后还会再问一次，才开始恢复。</p>', dropBox('json', '.kucun', '文件名以 .kucun 结尾')), btn('取消', 'close', { kind: 'link' })),
 };
 // 别的系统的备份，要再填那个系统的恢复码
 function restoreBox(code) {
