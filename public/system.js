@@ -53,7 +53,7 @@ VIEW.backup = () => {
   return head('每天凌晨自动备份到云端。建议每月再下载一份，存到自己的电脑上。', '') + section(two(setList('做备份和恢复', [
     setRow('自动备份', SYS.off ? '这个系统没有配云端的备份空间，请先自己下载。' : `每天凌晨 2 点（北京时间）做一份，留 15 天，每个月第一份留半年。${small(l ? last ? `最近一次：${stamp(last.at)}，${sizeOf(last.size)}` : '还没有做过' : '正在读取')}`, SYS.off ? '' : btn('现在备份一份', 'backup-now'), { state: SYS.off ? status('还没有接上', 'warning') : '' }),
     setRow('下载到自己的电脑', '里面有库存、客户、询价、订单和单据，整个文件是加密的。<strong>不包含图纸文件</strong>，图纸请自己另外留一份。恢复到新系统时要用恢复码。', btn('下载备份', 'backup')),
-    setRow('从备份恢复', full ? '只能恢复到空的库存里。现在已经有物料了，不能恢复。' : '用以前下载的备份文件恢复。只能恢复到空的库存里。', full ? '' : btn('恢复', 'restore')),
+    setRow('从备份恢复', full ? '只能恢复到空的库存里。现在已经有物料了，不能恢复。' : '用以前下载的备份文件恢复。只能恢复到空的库存里。', full ? '' : can('root') ? btn('恢复', 'restore') : '', full || can('root') ? {} : { state: label('只有 root 能做') }),
   ]), card('云端的备份', SYS.off ? '还没有接上云端的备份空间。' : table('云端的备份', [
     { t: '时间', c: x => stamp(x.at) }, { t: '大小', c: x => sizeOf(x.size) }, { t: '怎么来的', c: x => (x.by ? `${label('手动')} ${esc(x.by)}` : label('自动', 'blue')) }, { t: '留到', c: x => stamp(x.until).slice(0, 10) },
     { say: '操作', c: x => btn('下载', 'backup-get', { kind: 'link inline', data: { at: x.at } }) },
@@ -67,12 +67,13 @@ Object.assign(ACT, {
       toast('success', '备份好了');
     } finally { if (b.isConnected) busy(b, false); } if (page === 'backup') draw();
   },
-  async 'backup-get'(b) {
-    const at = Number(b.dataset.at), got = []; busy(b, true, '正在准备');
-    try { for (let n = 0, all = 1; n < all; n++) { const r = await call(`/api/backups/part?at=${at}&n=${n}`); got.push(r.part); all = r.parts; segText(b, n + 1, all); } saveBlob(new Blob(got), `库存备份-${stamp(at).slice(0, 16).replace(' ', '-').replace(':', '')}.kucun`); toast('success', '备份已下载'); }
-    finally { if (b.isConnected) busy(b, false); }
-  },
+  'backup-get': b => backupCloud(Number(b.dataset.at), b),
 });
+async function backupCloud(at, b, first) {
+  const got = [], pass = first?.pass ? '&pass=' + encodeURIComponent(first.pass) : ''; if (b) busy(b, true, '正在准备');
+  try { for (let n = 0, all = 1; n < all; n++) { const r = first || await call(`/api/backups/part?at=${at}&n=${n}${pass}`); first = null; got.push(r.part); all = r.parts; if (b) segText(b, n + 1, all); } saveBlob(new Blob(got), `库存备份-${stamp(at).slice(0, 16).replace(' ', '-').replace(':', '')}.kucun`); toast('success', '备份已下载'); }
+  finally { if (b?.isConnected) busy(b, false); }
+}
 
 /* ---------- 关于：PatternFly 的 About modal ---------- */
 ACT.about = () => {
@@ -85,5 +86,5 @@ ACT.about = () => {
     ['授权', `代码用 ${outLink(`${REPO}/blob/main/LICENSE`, 'AGPL-3.0')}。谁改了这套代码、放到网上给人用，就要把改过的源代码也给他们。宝德机电的名称和标志、文案、照片和数据不在内。David Qiu 的个人标志用 ${outLink('https://creativecommons.org/licenses/by-nc-nd/4.0/deed.zh-hans', 'CC BY-NC-ND 4.0')}，不能商用，也不能改。`],
     ['源代码', outLink(`${REPO}/tree/v${myVersion()}`, `DavidQyn/baodejidian-stock，版本 ${myVersion()}`)],
   ];
-  openLayer(`<div class="pf-v6-c-modal-box pf-m-lg about" role="dialog" aria-modal="true" aria-labelledby="${id}"><div class="pf-v6-c-about-modal-box"><div class="pf-v6-c-about-modal-box__brand"><a class="engineered-link" href="https://github.com/DavidQyn" target="_blank" rel="noopener" aria-label="Engineered by David Qiu，在 GitHub 上看"><img class="pf-v6-c-about-modal-box__brand-image engineered" src="/engineered-light.svg" alt=""></a></div><div class="pf-v6-c-about-modal-box__close">${iconBtn('close', 'close', '关闭')}</div><div class="pf-v6-c-about-modal-box__header"><h1 class="pf-v6-c-title pf-m-4xl" id="${id}">宝德机电 库存管理系统</h1></div><div class="pf-v6-c-about-modal-box__content"><div class="pf-v6-c-about-modal-box__body">${describe(rows, 'pf-m-horizontal')}</div><p class="pf-v6-c-about-modal-box__strapline">宝德机电内部使用。来图代工，长期做新能源汽车电池包的金属外框架。</p></div></div></div>`);
+  openLayer(`<div class="pf-v6-c-modal-box pf-m-lg about" role="dialog" aria-modal="true" aria-labelledby="${id}"><div class="pf-v6-c-about-modal-box"><div class="pf-v6-c-about-modal-box__brand about-row"><a class="brand" href="${SITE}" target="_blank" rel="noopener" aria-label="宝德机电，打开公司官网">${brand('lg', 1)}</a><a class="engineered-link" href="https://github.com/DavidQyn" target="_blank" rel="noopener" aria-label="Engineered by David Qiu，在 GitHub 上看"><img class="pf-v6-c-about-modal-box__brand-image engineered" src="/engineered-light.svg" alt=""></a></div><div class="pf-v6-c-about-modal-box__close">${iconBtn('close', 'close', '关闭')}</div><div class="pf-v6-c-about-modal-box__header"><h1 class="pf-v6-c-title pf-m-4xl" id="${id}">宝德机电 库存管理系统</h1></div><div class="pf-v6-c-about-modal-box__content"><div class="pf-v6-c-about-modal-box__body">${describe(rows, 'pf-m-horizontal')}</div><p class="pf-v6-c-about-modal-box__strapline">宝德机电内部使用。来图代工，长期做新能源汽车电池包的金属外框架。</p></div></div></div>`);
 };

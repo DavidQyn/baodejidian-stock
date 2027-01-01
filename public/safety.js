@@ -14,8 +14,8 @@ const SAFE_ROWS = {
 VIEW.safety = () => {
   if (!SAFE.rules) { queueMicrotask(loadSafe); return head('正在读取', '') + section(`<div class="pf-v6-l-bullseye">${spinner('lg')}</div>`); }
   if (!SAFE.choices) return head('', '') + section(empty('没有读出来', '请稍后刷新页面再试。', '', { size: 'pf-m-sm' }));
-  const rows = who => Object.entries(SAFE_ROWS).map(([k, [t, text, say]]) => setRow(t, text, selectBox(SAFE.choices[who][k].map(h => [h, say(h)]), SAFE.rules[who][k], `name="${who}.${k}" aria-label="${who === 'admin' ? '管理员' : '员工'}，${t}"`)));
-  return head('改短马上生效，已经登录的也算。改长从下次登录开始算。', '') + section(`<form data-safety novalidate>${stack(two(setList('员工', rows('staff')), setList('管理员', rows('admin')), true), actions([btn('保存', 'safety-save', { kind: 'primary' })]))}</form>`);
+  const rows = who => Object.entries(SAFE_ROWS).map(([k, [t, text, say]]) => setRow(t, text, selectBox(SAFE.choices[who][k].map(h => [h, say(h)]), SAFE.rules[who][k], `name="${who}.${k}" ${can('root') ? '' : 'disabled'} aria-label="${who === 'admin' ? '管理员' : '员工'}，${t}"`)));
+  return head(can('root') ? '改短马上生效，已经登录的也算。改长从下次登录开始算。' : '只有 root 能改，您可以看。', '') + section(`<form data-safety novalidate>${stack(two(setList('员工', rows('staff')), setList('管理员', rows('admin')), true), can('root') ? actions([btn('保存', 'safety-save', { kind: 'primary' })]) : '')}</form>`);
 };
 Object.assign(ACT, {
   async 'safety-save'(b) {

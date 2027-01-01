@@ -338,5 +338,5 @@ function fail(L, e) {
 async function run(L, fn, text) {
   if (L.busy) return; L.busy = true; const b = $('footer [type=submit], footer .pf-m-primary, footer .pf-m-danger', L.el), d = $('[data-err]', L.el);
   if (d) { d.innerHTML = ''; d.hidden = true; } busy(b, true, text);
-  try { await fn(); } catch (e) { fail(L, e); } finally { L.busy = false; busy(b, false); }
+  try { await fn(); } catch (e) { if (e.asked) { L.onclose = null; close(L); } else fail(L, e); } finally { L.busy = false; busy(b, false); }
 }

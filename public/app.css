@@ -53,6 +53,9 @@ main[tabindex="-1"]:focus { outline: none; }
 /* 关于：背景图和登录页同一张，位置照官网 */
 .about .pf-v6-c-about-modal-box { flex: 1; min-height: 0; --pf-v6-c-about-modal-box--BackgroundImage: url(/login-bg.svg); --pf-v6-c-about-modal-box--BackgroundPosition: calc(100% + 40px) calc(100% + 24px); }
 @media (max-width: 61.99rem) { .about .pf-v6-c-about-modal-box { --pf-v6-c-about-modal-box--BackgroundSize: 260px; } }
+/* 最上面一行：左边公司，右边署名 */
+.about-row.about-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--pf-t--global--spacer--md); grid-column: 1 / -1; padding-inline-end: 7.75rem; }
+@media (max-width: 36rem) { .about-row.about-row { padding-inline-end: 5rem; gap: var(--pf-t--global--spacer--sm); } .about-row .engineered.engineered { height: 36px; } }
 /* 头像照片裁成圆的；颜色多，窄屏上可以横着滑 */
 .avatar-photo { object-fit: cover; }
 svg.pf-v6-c-avatar { display: block; }
