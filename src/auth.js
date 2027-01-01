@@ -283,7 +283,7 @@ export const routes = {
   }, { sure: true }],
   'POST /api/passkey/add': ['stock', async c => {
     const { keys, d, b, me, url } = c, name = text(b.name, '名字', 30, true, 'name'), k = await enroll(keys.pk, 'new|' + me.id, url, b); await spend(d, k);
-    try { await d.batch([d.guard('(SELECT count(*) FROM passkeys WHERE user=? AND host=?)<?', me.id, url.hostname, MAX_KEYS), d.q('INSERT INTO passkeys(id,user,host,alg,pub,count,name,made) VALUES(?,?,?,?,?,?,?,?)', k.id, me.id, url.hostname, k.alg, k.pub, k.count, name, Date.now()), audit(d, c.by, '加通行密钥', name), alarm(d, 'key:' + k.id.slice(0, 16), me.id, me.name, name)]); }
+    try { await d.batch([d.guard('(SELECT count(*) FROM passkeys WHERE user=? AND host=?)<?', me.id, url.hostname, MAX_KEYS), d.q('INSERT INTO passkeys(id,user,host,alg,pub,count,name,made) VALUES(?,?,?,?,?,?,?,?)', k.id, me.id, url.hostname, k.alg, k.pub, k.count, name, Date.now()), audit(d, c.by, '加通行密钥', name), alarm(d, 'key:' + (await sha(k.id)).slice(0, 24), me.id, me.name, name)]); }
     catch (e) { if (isErr(e, 'UNIQUE')) throw new Bad('这把通行密钥已经登记过了', 409); if (isErr(e, 'guard_ok')) throw new Bad(`最多 ${MAX_KEYS} 把，请先删掉不用的`, 409); throw e; } return {};
   }, { sure: true }],
   'POST /api/passkey/del': ['', async ({ d, b, me, by }) => {
