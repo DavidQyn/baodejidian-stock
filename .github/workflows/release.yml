@@ -37,3 +37,5 @@ jobs:
           fetch-depth: 0
       - run: git config user.name github-actions && git config user.email 41898282+github-actions@users.noreply.github.com
       - run: node tools/release.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
