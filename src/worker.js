@@ -10,14 +10,15 @@ import * as papers from './papers.js';
 import * as notices from './notices.js';
 import * as home from './home.js';
 import * as backup from './backup.js';
+import * as versions from './versions.js';
 
 // 新模块加在这里。每个模块可以有 schema（建表）、tables（要备份的表）、routes（接口）、notices（通知）
-const MODULES = [auth, stock, crm, orders, papers, notices, home, { notices: backup.notices }];
+const MODULES = [auth, stock, crm, orders, papers, notices, home, versions, { notices: backup.notices }];
 
 const TABLES = MODULES.flatMap(m => m.tables || []);
 const ROUTES = Object.assign({}, ...MODULES.map(m => m.routes), backup.backupRoutes(TABLES));
 // 这些接口不改库存、订单这类大家共用的数据，做完不用让别的页面重新读
-const QUIET = new Set([...Object.keys(auth.routes), ...Object.keys(notices.routes), 'POST /api/drawing/part']);
+const QUIET = new Set([...Object.keys(auth.routes), ...Object.keys(notices.routes), 'POST /api/drawing/part', 'POST /api/backups']);
 const SCHEMA = [['base-1', [`CREATE TABLE meta(k TEXT PRIMARY KEY, v TEXT NOT NULL)`, `CREATE TABLE guard(ok INTEGER CONSTRAINT guard_ok CHECK(ok=1))`]], ...MODULES.flatMap(m => m.schema || [])];
 
 /* ---------- 建表：第一次打开时自动建，以后只加不改 ---------- */
@@ -50,7 +51,14 @@ async function readRaw(req, url, max) {
   const parts = []; let n = 0; for await (const p of req.body || []) { n += p.length; if (n > max) throw new Bad('内容太大', 413); parts.push(p); }
   return new Uint8Array(await new Blob(parts).arrayBuffer());
 }
+// 根密钥（锁着的）和数据版本号，每次都要读
+const BASE = "SELECT k, v FROM meta WHERE k IN ('vault','rev')", base = rows => { const { vault: raw, rev = '0' } = Object.fromEntries(rows.map(x => [x.k, x.v])); return { raw, rev }; };
 export default {
+  // 定时：每天凌晨一分钟叫一次，每次做一段备份，做完就不再做
+  async scheduled(event, env) {
+    if (!auth.ready(env) || !env.BACKUP) return; await (built ??= build(env).catch(e => { built = null; throw e; }));
+    const d = db(env), { raw, rev } = base(await d.all(BASE)), keys = raw ? await openVault(env, raw) : null; if (keys) await backup.auto({ d, env: { ...env, keys }, raw, rev }, TABLES);
+  },
   async fetch(req, env) {
     const url = new URL(req.url), headers = new Headers({ ...SAFE, 'Cache-Control': 'no-store' });
     if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(req);
@@ -63,9 +71,9 @@ export default {
       const from = req.headers.get('CF-Connecting-IP') || '本机'; if (r[0] === null && env.GATE?.limit && !(await env.GATE.limit({ key: auth.network(from) })).success) throw new Bad('请求太多了，请过一分钟再试', 429);
       if (!auth.ready(env)) { if (status) return json(200, { ready: false, setup: false }); throw new Bad('部署还没完成，密钥没有设好', 503); }
       await (built ??= build(env).catch(e => { built = null; throw e; }));
-      const d = db(env), ip = from, got = await d.batch([d.q("SELECT k, v FROM meta WHERE k IN ('vault','rev')"), ...(r[0] === null ? [] : [await auth.whoQuery(req, d)])]);
+      const d = db(env), ip = from, got = await d.batch([d.q(BASE), ...(r[0] === null ? [] : [await auth.whoQuery(req, d)])]);
       // 每次都看一眼根密钥有没有换。主密钥不对时，除了看状态和用恢复码，什么都不让做，免得写进以后打不开的内容
-      const { vault: raw, rev = '0' } = Object.fromEntries(got[0].results.map(x => [x.k, x.v])), keys = raw ? await openVault(env, raw) : null, me = got[1] ? auth.whoOf(got[1].results[0]) : null;
+      const { raw, rev } = base(got[0].results), keys = raw ? await openVault(env, raw) : null, me = got[1] ? auth.whoOf(got[1].results[0]) : null;
       if (raw && !keys && !status && id !== 'POST /api/recover') throw new Bad('主密钥（PEPPER）和这个数据库对不上，为了保护数据，暂时什么都不能改。请改回原来的 PEPPER，或者用恢复码重新接上。', 503);
       if (!raw && !status && id !== 'POST /api/setup') throw new Bad(r[0] === null ? '还没有管理员，请先刷新页面' : '请先登录', r[0] === null ? 503 : 401);
       if (r[0] !== null && !me) throw new Bad('请先登录', 401);

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // 右上角的通知。后台把各模块的通知汇总好，这里负责显示、标已读、来了新的提醒一声
 'use strict';
-const NOTE_KIND = { items: '库存', moves: '出入库', count: '盘点', orders: '订单', customers: '客户', enquiries: '询价', papers: '合同和送货单', me: '我的账号', users: '账号', cats: '类别', audit: '安全', backup: '备份' };
+const NOTE_KIND = { items: '库存', moves: '出入库', count: '盘点', orders: '订单', customers: '客户', enquiries: '询价', papers: '合同和送货单', me: '我的账号', users: '账号', cats: '类别', audit: '安全', backup: '备份', versions: '版本' };
 // rows：null 表示还没读到；known：见过的编号，用来认出新来的；done：刚标过已读、后台可能还没记上的；shut：收起来的分组
 const NOTE = { rows: null, failed: false, known: null, done: new Set(), shut: new Set(), seq: 0 };
 const NOTE_SAY = { danger: '要紧：', warning: '注意：', info: '提示：' }; // 给读屏软件听的

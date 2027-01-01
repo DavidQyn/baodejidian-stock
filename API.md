@@ -46,3 +46,7 @@
 - `POST /api/cats {cats:[]}`；`POST /api/demo {}`；`POST /api/demo/clear {}`
 - `GET /api/audit?q=&before=` → `{rows:[{id,ts,user,ip,place,act,detail}], more}`，每次 100 条。
 - `GET /api/backup?next=` → `{part, next}`：一次一段，把 `next` 原样交回来拿下一段，`next` 为空就是齐了（同时有 `changed:true` 表示中途有人改过数据，这份作废，要从头再来），按顺序拼起来就是备份文件（加密的，格式写在 `src/backup.js` 开头）；`POST /api/restore {backup:文件全文, recovery?}`：只能恢复到空库。备份来自别的系统时回 409 `{need:'recovery'}`，要带上那个系统的恢复码。
+- `GET /api/backups` → `{list: [{at, parts, size, by, until}]}`：云端的备份，`by` 是空的就是自动做的。没接上 KV 时有 `off:true`
+- `POST /api/backups` → `{more:true, parts}` 一次做一段，一直叫到返回 `{at, parts, size, by, until}`；`{changed:true}` 表示中途有人改过数据，要从头再来。定时任务（每天凌晨）走的是同一段代码
+- `GET /api/backups/part?at=&n=` → `{part, parts}`：一段一段取，拼起来就是备份文件。做和取都要先确认过是本人
+- `GET /api/versions`（管理员）→ `{list, newest}`：`list[0]` 是在用的版本，`newest` 是 GitHub 上最新的，查不到是 `null`

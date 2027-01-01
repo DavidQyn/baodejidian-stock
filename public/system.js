@@ -1,0 +1,89 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// 系统自己的事：版本管理、备份和恢复、关于
+'use strict';
+const REPO = 'https://github.com/DavidQyn/baodejidian-stock';
+// 在 Cloudflare 里退回旧版的那一页，:account 会自动换成登录的账号
+const CF_DEPLOYS = 'https://dash.cloudflare.com/?to=/:account/workers/services/view/baodejidian-stock/production/deployments';
+const SYS = { vers: null, checking: false, backups: null, off: false };
+ON_LOGOUT.push(() => Object.assign(SYS, { vers: null, backups: null, off: false }));
+PAGES.at(-1)[1].push(['versions', '版本管理', 3]);
+const outLink = (to, text) => `<a href="${esc(to)}" target="_blank" rel="noopener">${esc(text)}</a>`;
+const sizeOf = n => (n < 1048576 ? `${fmt(Math.max(1, Math.round(n / 1024)))} KB` : `${fmt(Math.round(n / 104857.6) / 10)} MB`);
+// 一行状态：左边是状态，右边是说明，下面一行小字
+const sysRow = (kind, state, text, sub) => [state, `${kind ? status(text, kind) : text}${sub ? small(sub) : ''}`];
+
+/* ---------- 版本管理：版本就是 Git 的 tag，说明写在 versions.json 里 ---------- */
+// 页面打开时是哪一版。后台更新以后，页面还是旧的，要刷新才换
+const myVersion = () => (myVersion.v ??= D.version);
+const verNum = v => v.split('.').reduce((a, n) => a * 1000 + Number(n), 0);
+const verNotes = x => `<ul class="pf-v6-c-list" role="list">${x.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>`;
+async function loadVersions() {
+  if (SYS.checking) return; SYS.checking = true;
+  try { SYS.vers = await call('/api/versions'); } catch (e) { SYS.vers ??= { list: [], newest: null }; if (D) toast('danger', e.message); } finally { SYS.checking = false; if (D && page === 'versions') draw(); }
+}
+VIEW.versions = () => {
+  const s = SYS.vers, me = myVersion(); if (!s) { queueMicrotask(loadVersions); return head('正在查有没有新版本', '') + section(`<div class="pf-v6-c-empty-state"><div class="pf-v6-c-empty-state__content">${spinner()}</div></div>`); }
+  const live = s.list[0]?.v || me, prev = s.list[1], fresh = live !== me, coming = s.newest && verNum(s.newest.v) > verNum(live);
+  const now = coming ? sysRow('info', '检查结果', `${s.newest.v} 正在上线`, `测试通过后会自动换上，一般几分钟。很久没好，可以看${outLink(REPO + '/actions', '测试结果')}。`)
+    : fresh ? sysRow('info', '检查结果', `可以更新到 ${live}`, '后台已经换好了，点“更新”重新打开页面就行。') : s.newest ? sysRow('success', '检查结果', '已经是最新版') : sysRow('warning', '检查结果', '查不到有没有新版本', '后台连不上 GitHub，正在用的版本不受影响。');
+  return head(`正在用 ${esc(me)}。新版本测试通过后自动上线，您的数据不会动。`, actions([fresh && btn(`更新到 ${live}`, 'reload', { kind: 'primary' }), btn('再查一次', 'versions-check')]))
+    + section(grid([card('版本', describe([['正在用', `${esc(me)}${small(outLink(`${REPO}/releases/tag/v${me}`, '在 GitHub 上看'))}`], now], '')),
+      card('退回上一版', prev ? `<p>新版本有问题时用。会换回 ${esc(prev.v)}，库存、订单这些数据留着不动。</p>` : '<p>现在只有这一个版本，没有可以退的。</p>', prev ? btn('怎么退回', 'versions-back') : '')]))
+    + section(table('每个版本改了什么', [
+      { t: '版本', mod: 'pf-m-width-15', c: x => `${esc(x.v)} ${x.v === live ? label('正在用', 'green') : ''}` }, { t: '日期', mod: 'pf-m-width-15', c: x => esc(x.day) }, { t: '改了什么', c: verNotes },
+      { t: 'Git 标签', mod: 'pf-m-width-15', c: x => outLink(`${REPO}/releases/tag/v${x.v}`, 'v' + x.v) },
+    ], coming ? [s.newest, ...s.list] : s.list));
+};
+Object.assign(ACT, {
+  async 'versions-check'(b) { busy(b, true); await loadVersions(); },
+  'versions-back'() {
+    const prev = SYS.vers.list[1];
+    modal(`退回 ${prev.v}`, stack('<p>这一步要在 Cloudflare 里点，只有您登录得了，系统自己没有这个权限，这样别人拿到管理员账号也换不掉程序。</p>', `<ol class="pf-v6-c-list" role="list"><li>打开 Cloudflare 的部署记录，登录。</li><li>找到现在这一条下面的那条，点右边的三个点，选 Rollback。</li><li>回到这里刷新页面，看看版本是不是 ${esc(prev.v)}。</li></ol>`, '<p>数据不会跟着退。下次有新版本上线时，会再换成新的。</p>'),
+      `<a class="pf-v6-c-button pf-m-primary" href="${CF_DEPLOYS}" target="_blank" rel="noopener"><span class="pf-v6-c-button__text">打开 Cloudflare</span></a>${btn('关闭', 'close', { kind: 'link' })}`);
+  },
+});
+
+/* ---------- 备份和恢复 ---------- */
+async function loadBackups() {
+  try { const r = await call('/api/backups'); SYS.backups = r.list; SYS.off = !!r.off; } catch (e) { SYS.backups ??= []; if (D) toast('danger', e.message); }
+  if (D && page === 'backup') draw();
+}
+VIEW.backup = () => {
+  const full = D.items.length, l = SYS.backups, last = l?.[0]; if (!l) queueMicrotask(loadBackups);
+  return head('每天凌晨自动备份到云端。建议每月再下载一份，存到自己的电脑上。', '') + section(grid([
+    card('自动备份', stack(SYS.off ? alertBox('warning', '还没有接上', '这个系统没有配云端的备份空间，请先自己下载。') : describe([['什么时候', '每天凌晨 2 点（北京时间）'], ['留多久', `每天的留 15 天${small('每个月第一份留半年')}`], ['最近一次', l ? last ? `${stamp(last.at)}${small(sizeOf(last.size))}` : '还没有，今天凌晨会做第一份' : '正在读取']], '')), SYS.off ? '' : btn('现在备份一份', 'backup-now')),
+    card('下载到自己的电脑', '<p>备份里有库存、客户、询价、订单和单据，整个文件是加密的。<strong>不包含图纸文件</strong>，图纸请自己另外留一份。恢复到新系统时要用恢复码。</p>', btn('下载备份', 'backup')),
+    card('从备份恢复', full ? alertBox('info', '现在不能恢复', '只能恢复到空的库存里。现在已经有物料了。') : `<form class="pf-v6-c-form" novalidate><div class="pf-v6-c-form__group"><div class="pf-v6-c-form__group-control">${filePick('json', '.kucun', pickedBackup?.name)}${helper('restore-help', '选以前下载的备份文件，文件名以 .kucun 结尾。')}</div></div></form>`, full ? '' : btn('恢复', 'restore', { attrs: pickedBackup ? '' : 'disabled' })),
+  ])) + (SYS.off ? '' : section(table('云端的备份', [
+    { t: '时间', c: x => stamp(x.at) }, { t: '大小', c: x => sizeOf(x.size) }, { t: '怎么来的', c: x => (x.by ? `${label('手动')} ${esc(x.by)}` : label('自动', 'blue')) }, { t: '留到', c: x => stamp(x.until).slice(0, 10) },
+    { say: '操作', c: x => btn('下载', 'backup-get', { kind: 'link inline', data: { at: x.at } }) },
+  ], l, { none: empty('还没有备份', '每天凌晨会自动做一份，也可以现在就做。', '', { size: 'pf-m-sm' }) })));
+};
+const segText = (b, n, all) => { $(`.${B}__text`, b).textContent = `第 ${n} 段${all ? `，共 ${all} 段` : ''}`; };
+Object.assign(ACT, {
+  async 'backup-now'(b) {
+    busy(b, true, '正在准备'); try {
+      for (let tries = 0, r; ; ) { r = await call('/api/backups', {}); if (r.at) { SYS.backups = [r, ...(SYS.backups || []).filter(x => x.at !== r.at)]; break; } if (r.parts) segText(b, r.parts); if (r.changed && ++tries > 2) throw new Error('一直有人在改数据，请在没人用的时候再做。'); }
+      toast('success', '备份好了');
+    } finally { if (b.isConnected) busy(b, false); } if (page === 'backup') draw();
+  },
+  async 'backup-get'(b) {
+    const at = Number(b.dataset.at), got = []; busy(b, true, '正在准备');
+    try { for (let n = 0, all = 1; n < all; n++) { const r = await call(`/api/backups/part?at=${at}&n=${n}`); got.push(r.part); all = r.parts; segText(b, n + 1, all); } saveBlob(new Blob(got), `库存备份-${stamp(at).slice(0, 16).replace(' ', '-').replace(':', '')}.kucun`); toast('success', '备份已下载'); }
+    finally { if (b.isConnected) busy(b, false); }
+  },
+});
+
+/* ---------- 关于：PatternFly 的 About modal ---------- */
+ACT.about = () => {
+  const id = newId(), rows = [
+    ['版本', `${esc(myVersion())}${can(3) ? small('<a href="#versions" data-act="close">看每个版本改了什么</a>') : ''}`],
+    ['设计系统', outLink('https://www.patternfly.org', 'PatternFly 6.7.0')],
+    ['数据放在哪里', 'Cloudflare 的数据库（D1），不在您的电脑上。联系方式、合同和图纸在存进去以前已经加密。'],
+    ['外部加载', '没有。字体、样式和脚本都从本系统加载，也没有装统计工具。'],
+    ['保存在您的设备上', '登录用的 Cookie，和您选的主题、深浅色。'],
+    ['授权', '代码用 GPL-2.0。公司名称、标志、文案和数据不在内。'],
+    ['源代码', outLink(REPO, 'DavidQyn/baodejidian-stock')],
+  ];
+  openLayer(`<div class="pf-v6-c-modal-box pf-m-lg about" role="dialog" aria-modal="true" aria-labelledby="${id}"><div class="pf-v6-c-about-modal-box"><div class="pf-v6-c-about-modal-box__brand"><img class="pf-v6-c-about-modal-box__brand-image" src="/favicon.svg" alt=""></div><div class="pf-v6-c-about-modal-box__close">${iconBtn('close', 'close', '关闭')}</div><div class="pf-v6-c-about-modal-box__header"><h1 class="pf-v6-c-title pf-m-4xl" id="${id}">宝德机电 库存管理</h1></div><div class="pf-v6-c-about-modal-box__content"><div class="pf-v6-c-about-modal-box__body">${describe(rows, 'pf-m-horizontal')}</div><p class="pf-v6-c-about-modal-box__strapline">宝德机电内部使用。来图代工，长期做新能源汽车电池包的金属外框架。</p></div></div></div>`);
+};

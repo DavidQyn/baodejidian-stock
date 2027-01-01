@@ -6,6 +6,10 @@
   "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": ["/api/*"], "not_found_handling": "single-page-application" },
   // database_id 不写：第一次部署时 Cloudflare 会自动建好
   "d1_databases": [{ "binding": "DB", "database_name": "baodejidian-stock" }],
+  // 自动备份存在这里。编号不写，第一次部署时自动建好
+  "kv_namespaces": [{ "binding": "BACKUP" }],
+  // 北京时间凌晨 2 点到 5 点，每分钟做一段（时间按 UTC 写）
+  "triggers": { "crons": ["* 18-20 * * *"] },
   // 不用登录的接口：同一个来源一分钟最多 60 次（全公司可能共用一个地址，不能太少）
   "ratelimits": [{ "name": "GATE", "namespace_id": "1001", "simple": { "limit": 60, "period": 60 } }],
   // 让后台知道自己是哪一版，页面才能提示“有新版本”

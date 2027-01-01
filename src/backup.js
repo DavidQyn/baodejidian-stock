@@ -1,38 +1,71 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // 下载备份、恢复备份。备份里没有账号和密码，也没有图纸文件
 // 文件格式：第一行是说明（JSON，带钥匙编号和恢复码那一份锁），后面每行是一段加密的内容，按顺序编号，最后一段是结尾。少一行、换位置、改一个字都恢复不了
-import { Bad, audit, has, isErr } from './lib.js';
+import { Bad, audit, has, intId, isErr, today } from './lib.js';
 import { adopt, openBytes, sealBytes } from './vault.js';
 
 const ROWS = 1000, SIZE = 25e4; // 一段最多这么多行、这么多字节。数据库一次最多读写 2 MB
 const META = ['cats', 'paper_company', 'paper_terms', 'order_steps'];
 const enc = new TextEncoder(), dec = new TextDecoder();
 const cols = async (d, t) => (await d.all(`SELECT name FROM pragma_table_info('${t}')`)).map(r => r.name); // t 只来自代码里写死的表名
-// 免费版每次请求只有 10 毫秒计算时间，所以一次只给一段，页面一段一段要，自己拼起来
-// next 是“接着从哪里读”，加密后交给页面，页面只能原样交回来，看不懂也改不了
-async function dump({ d, env, raw, rev, me, by, url }, tables) {
-  const mark = 'backup-next|' + me.id, give = url.searchParams.get('next'); let s, out = '';
-  const part = async text => { out += (await sealBytes(env, `backup|${s.at}|${s.n++}`, enc.encode(text))).toBase64() + '\n'; }, save = async () => (await sealBytes(env, mark, enc.encode(JSON.stringify(s)))).toBase64();
-  if (!give) {
-    // 先记下每张表现在到哪一行。下载时别人还在记账，新加的就不进这份备份
-    const { id, spare } = JSON.parse(raw), [top, meta] = await d.batch([d.q('SELECT ' + tables.map(t => `(SELECT max(id) FROM ${t}) "${t}"`)), d.q('SELECT k, v FROM meta WHERE k IN (SELECT value FROM json_each(?))', JSON.stringify(META)), audit(d, by, '下载备份')]);
+// 免费版每次请求只有 10 毫秒计算时间，所以一次只做一段。s 是“接着从哪里读”，空的就是从头开始。返回 { out 这一段, s 下次从哪接着，空的是做完了 }
+async function piece({ d, env, raw, rev }, tables, s) {
+  let out = ''; const part = async text => { out += (await sealBytes(env, `backup|${s.at}|${s.n++}`, enc.encode(text))).toBase64() + '\n'; };
+  if (!s) {
+    // 先记下每张表现在到哪一行。备份时别人还在记账，新加的就不进这一份
+    const { id, spare } = JSON.parse(raw), [top, meta] = await d.batch([d.q('SELECT ' + tables.map(t => `(SELECT max(id) FROM ${t}) "${t}"`)), d.q('SELECT k, v FROM meta WHERE k IN (SELECT value FROM json_each(?))', JSON.stringify(META))]);
     s = { at: Date.now(), rev, n: 0, max: top.results[0], t: 0, last: 0 }; out = JSON.stringify({ app: 'baodejidian-stock', version: 2, at: s.at, vault: { id, spare } }) + '\n';
-    await part(JSON.stringify({ meta: meta.results.map(r => [r.k, r.v]) })); return { part: out, next: await save() };
+    await part(JSON.stringify({ meta: meta.results.map(r => [r.k, r.v]) })); return { out, s };
   }
-  try { s = JSON.parse(dec.decode(await openBytes(env, mark, Uint8Array.fromBase64(give)))); } catch { throw new Bad('备份没有接上，请重新下载', 409); }
-  if (s.at < Date.now() - 3600e3) throw new Bad('备份下载得太久了，请重新下载', 409);
   for (; s.t < tables.length; s.t++, s.last = 0) {
     const t = tables[s.t]; if (!s.max[t]) continue;
     const c = await cols(d, t), pick = c.map(x => (t === 'items' && x === 'qty' ? `(SELECT COALESCE(sum(l.qty),0) FROM lines l WHERE l.item=items.id AND l.id<=${Number(s.max.lines) || 0})` : `"${x}"`));
     const r = await d.one(`SELECT json_group_array(json(r)) s, max(id) id, count(*) n FROM (SELECT id, r, sum(length(CAST(r AS BLOB))) OVER (ORDER BY id) size, row_number() OVER (ORDER BY id) i FROM (SELECT id, json_array(${pick}) r FROM ${t} WHERE id>? AND id<=? ORDER BY id LIMIT ${ROWS})) WHERE size<=${SIZE} OR i=1`, s.last, s.max[t]);
     if (!r.n) continue;
-    await part(`{"table":"${t}","cols":${JSON.stringify(c)},"rows":${r.s}}`); s.last = r.id; return { part: out, next: await save() };
+    await part(`{"table":"${t}","cols":${JSON.stringify(c)},"rows":${r.s}}`); s.last = r.id; return { out, s };
   }
-  // 下载的这几秒里有人改过数据，前后几段就可能对不上，整份作废，让页面从头再来
-  if (s.rev !== rev) return { part: '', next: null, changed: true };
-  await part(JSON.stringify({ end: true })); await d.run("INSERT INTO meta(k,v) VALUES('backup_at',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", String(s.at)); // 走到这里才算下载过，中途断了不算
-  return { part: out, next: null };
+  // 这段时间里有人改过数据，前后几段就可能对不上，整份作废，从头再来
+  if (s.rev !== rev) return { out: '', s: null, changed: true };
+  await part(JSON.stringify({ end: true })); return { out, s: null };
 }
+const note = (d, k, v) => d.q('INSERT INTO meta(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v', k, String(v));
+// 下载：页面一段一段要，自己拼起来。next 是加密过的 s，页面只能原样交回来，看不懂也改不了
+async function dump(c, tables) {
+  const { d, env, me, by, url } = c, mark = 'backup-next|' + me.id, give = url.searchParams.get('next'); let s = null;
+  if (give) {
+    try { s = JSON.parse(dec.decode(await openBytes(env, mark, Uint8Array.fromBase64(give)))); } catch { throw new Bad('备份没有接上，请重新下载', 409); }
+    if (s.at < Date.now() - 3600e3) throw new Bad('备份下载得太久了，请重新下载', 409);
+  } else await audit(d, by, '下载备份').run();
+  const r = await piece(c, tables, s); if (r.s) return { part: r.out, next: (await sealBytes(env, mark, enc.encode(JSON.stringify(r.s)))).toBase64() };
+  if (r.changed) return { part: '', next: null, changed: true };
+  await note(d, 'backup_at', s.at).run(); return { part: r.out, next: null }; // 走到这里才算下载过，中途断了不算
+}
+
+/* ---------- 自动备份 ----------
+   每天凌晨定时跑，一分钟做一段，存到 Workers KV（和数据库是两个服务，数据库坏了它还在）。内容和下载的一样，是加密的。
+   part/时间/第几段 是内容，done/时间 是做完的记号，没有记号的不算。到期由 KV 自己删，不用我们清 */
+const KEEP = 15, KEEP_MONTH = 190, MOST = 60; // 每天的留 15 天，每个月第一份留半年
+const partKey = (at, n) => `part/${at}/${String(n).padStart(4, '0')}`;
+export async function auto(c, tables, by = null) {
+  const { d, env } = c, kv = env.BACKUP, day = today(), month = day.slice(0, 7);
+  const m = Object.fromEntries((await d.all("SELECT k, v FROM meta WHERE k IN ('auto_run','auto_day','auto_month')")).map(r => [r.k, r.v]));
+  let run = m.auto_run ? JSON.parse(m.auto_run) : null; if (run && run.s.at < Date.now() - 4 * 3600e3) run = null; // 卡住太久的不要了
+  if (!run && !by && m.auto_day === day) return {};
+  if (!run && by && (await kv.list({ prefix: 'done/' })).keys.length >= MOST) throw new Bad(`最多留 ${MOST} 份，请过几天再试`, 409);
+  const at0 = run?.s.at, r = await piece(c, tables, run?.s); if (r.changed) { await d.run("DELETE FROM meta WHERE k='auto_run' AND v=?", m.auto_run); return { changed: true }; }
+  if (!run && !Object.values(r.s.max).some(Boolean)) { if (by) throw new Bad('还没有数据，不用备份', 409); await note(d, 'auto_day', day).run(); return {}; }
+  const at = at0 || r.s.at, n = run?.n || 0, size = (run?.size || 0) + r.out.length, keep = run?.keep || (m.auto_month === month ? KEEP : KEEP_MONTH), who = run ? run.by : by?.name || '', life = { expirationTtl: keep * 86400 };
+  await kv.put(partKey(at, n), r.out, life);
+  // 定时的和手动的可能同时在做：只有一边能往下走，另一边下次再看
+  if (r.s) {
+    const next = JSON.stringify({ s: r.s, n: n + 1, size, keep, by: who });
+    await (m.auto_run ? d.run("UPDATE meta SET v=? WHERE k='auto_run' AND v=?", next, m.auto_run) : d.run("INSERT INTO meta(k,v) VALUES('auto_run',?) ON CONFLICT DO NOTHING", next)); return { more: true, parts: n + 1 };
+  }
+  const info = { parts: n + 1, size, by: who, until: at + keep * 864e5 }; await kv.put('done/' + at, '1', { ...life, metadata: info });
+  await d.batch([d.q("DELETE FROM meta WHERE k='auto_run'"), note(d, 'auto_at', at), note(d, 'auto_month', month), ...(who ? [] : [note(d, 'auto_day', day)]), audit(d, { name: who || '系统' }, who ? '手动备份到云端' : '自动备份', `${Math.ceil(size / 1024)} KB`)]);
+  return { at, ...info };
+}
+const store = env => { if (!env.BACKUP) throw new Bad('这个系统没有接上自动备份', 503); return env.BACKUP; };
 async function read(text, env, raw, code) {
   const bad = () => new Bad('备份文件不完整，或者被改过，没有恢复'), lines = String(text ?? '').split('\n').filter(Boolean); let head;
   try { head = JSON.parse(lines[0]); } catch { /* 往下报错 */ }
@@ -45,6 +78,13 @@ async function read(text, env, raw, code) {
 }
 export const backupRoutes = tables => ({
   'GET /api/backup': ['admin', c => dump(c, tables), { sure: true }],
+  'GET /api/backups': ['admin', async ({ env }) => (env.BACKUP ? { list: (await env.BACKUP.list({ prefix: 'done/' })).keys.map(k => ({ at: Number(k.name.slice(5)), ...k.metadata })).reverse() } : { list: [], off: true })],
+  'POST /api/backups': ['admin', c => { store(c.env); return auto(c, tables, c.by); }, { sure: true }],
+  'GET /api/backups/part': ['admin', async ({ d, env, url, by }) => {
+    const at = intId(url.searchParams.get('at')), n = Number(url.searchParams.get('n')), kv = store(env), { metadata: x } = await kv.getWithMetadata('done/' + at);
+    if (!x || !Number.isInteger(n) || n < 0 || n >= x.parts) throw new Bad('这份备份已经过期删掉了', 404); const part = await kv.get(partKey(at, n)); if (part == null) throw new Bad('这份备份少了一段，请换一份', 404);
+    if (!n) await audit(d, by, '下载云端备份', new Date(at + 8 * 3600e3).toISOString().slice(0, 16).replace('T', ' ')).run(); if (n === x.parts - 1) await note(d, 'backup_at', at).run(); return { part, parts: x.parts };
+  }, { sure: true }],
   'POST /api/restore': ['admin', async ({ d, b, by, env, raw }) => {
     const { parts, next } = await read(b.backup, env, raw, b.recovery), used = 'SELECT 1 x WHERE ' + tables.map(t => `EXISTS(SELECT 1 FROM ${t})`).join(' OR ');
     const st = [d.guard(`NOT EXISTS(${used})`)], n = {}, check = [], known = {};
@@ -68,9 +108,12 @@ export const backupRoutes = tables => ({
   }, { sure: true }],
 });
 
-// 有真数据、又超过 7 天没下载备份，提醒管理员。编号是按时间增加的，只看最早那条，不用全读
+// 有真数据以后：自动备份停了 3 天要马上知道；自己电脑上那份，自动备份正常就一个月提醒一次，没有自动备份就每周提醒。编号是按时间增加的，只看最早那条，不用全读
 export async function notices(d, me) {
-  if (!has(me, 'admin')) return []; const old = Date.now() - 7 * 864e5;
-  const r = await d.one("SELECT (SELECT v FROM meta WHERE k='backup_at') at, (SELECT x.ts FROM lines l JOIN items i ON i.id=l.item JOIN docs x ON x.id=l.doc WHERE i.demo=0 ORDER BY l.id LIMIT 1)<?1 OR (SELECT ts FROM customers WHERE demo=0 ORDER BY id LIMIT 1)<?1 OR (SELECT ts FROM orders WHERE demo=0 ORDER BY id LIMIT 1)<?1 used", old); if (!r.used || Number(r.at) > old) return [];
-  return [{ id: `backup-${r.at || 'never'}`, level: 'warning', title: r.at ? '超过 7 天没下载备份' : '还没下载过备份', text: '建议每周下载一份，存到自己的电脑上。', hash: '#backup' }];
+  if (!has(me, 'admin')) return []; const now = Date.now(), old = now - 7 * 864e5;
+  const r = await d.one("SELECT (SELECT v FROM meta WHERE k='backup_at') at, (SELECT v FROM meta WHERE k='auto_at') auto, (SELECT x.ts FROM lines l JOIN items i ON i.id=l.item JOIN docs x ON x.id=l.doc WHERE i.demo=0 ORDER BY l.id LIMIT 1)<?1 OR (SELECT ts FROM customers WHERE demo=0 ORDER BY id LIMIT 1)<?1 OR (SELECT ts FROM orders WHERE demo=0 ORDER BY id LIMIT 1)<?1 used", old); if (!r.used) return [];
+  const on = Number(r.auto) > now - 3 * 864e5, days = on ? 30 : 7, out = [];
+  if (r.auto && !on) out.push({ id: `auto-${r.auto}`, level: 'danger', title: '自动备份超过 3 天没做成', text: '请先自己下载一份，再找做系统的人看一下。', hash: '#backup' });
+  if (!(Number(r.at) > now - days * 864e5)) out.push({ id: `backup-${r.at || 'never'}`, level: 'warning', title: r.at ? `超过 ${days} 天没下载备份` : '还没下载过备份', text: `建议每${on ? '月' : '周'}下载一份，存到自己的电脑上。`, hash: '#backup' });
+  return out;
 }

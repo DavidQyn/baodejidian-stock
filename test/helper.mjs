@@ -38,7 +38,7 @@ export async function boot({ dir = mkdtempSync(path.join(tmpdir(), 'kucun-')), p
   }
   // 第一次登录：换掉初始密码
   async function join(name, first, as = 'staff') { const x = new Client(); assert.equal((await x.login(name, first, as)).s, 200); await x.ok('/api/password', { old: await x.pass(name, first), pass: x.fresh(name, PASS) }); return x; }
-  return { join, Client, base, team, dir, stop };
+  return { join, Client, base, team, dir, stop, cron: () => fetch(base + '/cdn-cgi/handler/scheduled?cron=*+18-20+*+*+*') };
 }
 const kdf = (p, salt) => pbkdf2Sync(p, Buffer.from(salt, 'hex'), 1000, 32, 'sha256').toString('base64url');
 const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567', secretOf = s => Buffer.from([...s].map(c => B32.indexOf(c).toString(2).padStart(5, '0')).join('').match(/.{8}/g).map(x => parseInt(x, 2)));

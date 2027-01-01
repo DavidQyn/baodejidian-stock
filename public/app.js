@@ -251,7 +251,7 @@ const head = (sub, acts) => `<section class="pf-v6-c-page__main-section" aria-la
 function footer() {
   const col = (title, body) => `<div class="pf-v6-l-grid__item pf-m-6-col pf-m-3-col-on-lg"><p class="foot-title">${title}</p>${body}</div>`, links = l => `<ul class="foot-list" role="list">${l.map(([to, t, out]) => `<li><a href="${to}"${out ? ' target="_blank" rel="noopener"' : ''}>${t}</a></li>`).join('')}</ul>`;
   const of = (title, names) => { const l = PAGES.filter(g => names.includes(g[0])).flatMap(g => g[1]).filter(p => can(p[2])); return l.length ? col(title, links(l.map(([k, t]) => ['#' + k, t]))) : ''; };
-  return `<footer class="pf-v6-c-page__main-section pf-m-secondary foot"><div class="pf-v6-c-page__main-body"><div class="pf-v6-l-grid pf-m-gutter">${of('仓库', ['仓库'])}${of('订单和客户', ['订单', '客户', '单据'])}${of('设置', ['设置'])}${col('宝德机电', `<p>来图代工，长期做新能源汽车电池包的金属外框架。</p>${links([['https://davidqyn.github.io/baodejidian-ws/', '公司官网', 1], ['https://github.com/DavidQyn/baodejidian-stock', '本系统的源代码（GPL-2.0）', 1]])}`)}</div></div></footer>`;
+  return `<footer class="pf-v6-c-page__main-section pf-m-secondary foot"><div class="pf-v6-c-page__main-body"><div class="pf-v6-l-grid pf-m-gutter">${of('仓库', ['仓库'])}${of('订单和客户', ['订单', '客户', '单据'])}${of('设置', ['设置'])}${col('宝德机电', `<p>来图代工，长期做新能源汽车电池包的金属外框架。</p>${links([['https://davidqyn.github.io/baodejidian-ws/', '公司官网', 1], ['https://github.com/DavidQyn/baodejidian-stock', '源代码', 1]])}<ul class="foot-list" role="list"><li><a href="#" data-act="about">关于，版本 ${esc(myVersion())}</a></li></ul>`)}</div></div></footer>`;
 }
 const updated = () => `${D.at.getMonth() + 1} 月 ${D.at.getDate()} 日 ${clock(D.at)} 更新`;
 const inOut = () => (can(2) ? [btn('入库', 'in', { kind: 'primary' }), btn('出库', 'out')] : []);
@@ -388,13 +388,6 @@ const VIEW = {
   audit() {
     if (!audit) queueMicrotask(loadAudit);
     return head('登录、改密码、改账号、下载备份这些事都记在这里。', '') + section(`${toolbar('audit', { mod: 'pf-m-no-padding', find: '搜账号、事情、说明、网络地址', q: auditQ })}<div id="list">${TABLE.audit()}</div>`);
-  },
-  backup() {
-    const full = D.items.length;
-    return head('数据在云端。建议每周下载一份，存到自己的电脑上。', '') + section(grid([
-      card('下载备份', '<p>备份文件里有库存、客户、询价、订单和单据，整个文件是加密的。<strong>不包含图纸文件</strong>，图纸请自己另外留一份。恢复到新系统时要用恢复码。</p>', btn('下载备份', 'backup')),
-      card('从备份恢复', full ? alertBox('info', '现在不能恢复', '只能恢复到空的库存里。现在已经有物料了。') : `<form class="pf-v6-c-form" novalidate><div class="pf-v6-c-form__group"><div class="pf-v6-c-form__group-control">${filePick('json', '.kucun', pickedBackup?.name)}${helper('restore-help', '选以前下载的备份文件，文件名以 .kucun 结尾。')}</div></div></form>`, full ? '' : btn('恢复', 'restore', { attrs: pickedBackup ? '' : 'disabled' })),
-    ]));
   },
 };
 const TABLE = {
@@ -702,7 +695,7 @@ function userPass(u) {
 
 /* ---------- 菜单里有什么。名字:参数:参数 ---------- */
 const MENUS = {
-  user: () => [[{ t: '我的账号', act: 'go', data: { to: 'me' } }, '-', { t: '退出登录', act: 'logout' }]],
+  user: () => [[{ t: '我的账号', act: 'go', data: { to: 'me' } }, { t: '关于', act: 'about' }, '-', { t: '退出登录', act: 'logout' }]],
   theme: () => [[['look', '主题', [['', '默认'], ['felt', 'Project Felt']]], ['theme', '深浅色', [['', '跟随系统'], ['light', '浅色'], ['dark', '深色']]], ['contrast', '对比度', [['', '跟随系统'], ['normal', '默认'], ['high', '高对比度'], ['glass', '玻璃']]]].map(([k, t, l]) =>
     `<div class="pf-v6-c-menu__search"><p class="theme-title" id="theme-${k}">${t}</p>${toggles(l.map(([v, n]) => ({ t: n, on: v === themeNow(k), act: 'theme', data: { k, v } })), `aria-labelledby="theme-${k}"`)}</div>`).join('<hr class="pf-v6-c-divider">')],
   more: () => [[can(2) && { t: '新增物料', act: 'item-new' }, can(2) && { t: '从 Excel 导入', act: 'import' }, { t: '导出表格', act: 'items-csv' }]],
