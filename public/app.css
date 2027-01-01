@@ -19,8 +19,9 @@
 body { background: var(--pf-t--global--background--color--secondary--default); -webkit-text-size-adjust: 100%; }
 #app { height: 100%; }
 
-/* 登录页右下角的背景图，图案、位置、大小都照 PatternFly 的 About 弹窗。图来自 PatternFly（MIT，版权声明见 patternfly.css） */
-.pf-v6-c-login { background: url(/login-bg.svg) no-repeat right bottom / clamp(200px, 60%, 600px); }
+/* 登录页右下角的背景图，图案和公司官网“关于本站”弹窗是同一张，位置也一样，边上裁掉一点 */
+.pf-v6-c-login { background: url(/login-bg.svg) no-repeat calc(100% + 40px) calc(100% + 24px) / clamp(200px, 60%, 600px); }
+@media (max-width: 61.99rem) { .pf-v6-c-login { background-size: 260px; } }
 
 /* 页头的名字是文字，不要链接的颜色和下划线 */
 .brand { color: var(--pf-t--global--text--color--regular); text-decoration: none; }
