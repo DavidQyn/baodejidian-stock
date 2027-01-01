@@ -8,7 +8,8 @@ const NEWEST = 'https://raw.githubusercontent.com/DavidQyn/baodejidian-stock/mai
 const clean = x => (x && /^\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(x.v) && /^\d{4}-\d\d-\d\d$/.test(x.day) && Array.isArray(x.notes) ? { v: x.v, day: x.day, notes: x.notes.slice(0, 20).map(n => String(n).slice(0, 200)) } : null);
 async function newest() {
   try {
-    const r = await fetch(NEWEST, { signal: AbortSignal.timeout(5000), redirect: 'error', headers: { 'User-Agent': 'stock-version-check' }, cf: { cacheTtl: 60 } }); if (!r.ok) return null;
+    // Workers 不认 redirect: 'error'，一用就报错；用 manual，转到别处的会因为不是 2xx 而不算
+    const r = await fetch(NEWEST, { signal: AbortSignal.timeout(5000), redirect: 'manual', headers: { 'User-Agent': 'stock-version-check' }, cf: { cacheTtl: 60 } }); if (!r.ok) return null;
     const t = await r.text(); return t.length > MAX ? null : clean(JSON.parse(t)?.[0]);
   } catch (e) { console.error('查新版本', e?.message); return null; }
 }
