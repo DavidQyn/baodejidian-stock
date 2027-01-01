@@ -47,6 +47,8 @@ test('导入：整批写进去，重复不记两次，少一件都不写；撤�
   // 还是要撤：单据留着，另开一张盘点单减回去；单独冲销过的不再减第二次
   const d = (await staff.ok('/api/moves?item=' + item.id)).rows.find(m => m.kind === '其他入库'); await staff.ok('/api/void', { doc: d.doc, key: key(), note: '错了' }); await admin.ok('/api/sheets/undo', { id: row.id, force: true });
   assert.deepEqual(await stock(), { 'X1长料有槽-甲件': 1, 'X1长料有槽-乙件': 0, 'X3长料-甲件': 0, 'X3长料-乙件': 0 }); assert.equal((await admin.post('/api/sheets/undo', { id: row.id, force: true })).s, 404); const log = (await staff.ok('/api/sheets')).rows[0]; assert.ok(log.undone); assert.equal(log.undone_by, '老板');
+  // 撤回了的单子、撤回时开的盘点单，都不能再单独冲销
+  const rows = (await staff.ok('/api/moves?item=' + item.id)).rows; for (const m of [rows.find(x => x.kind === '成品发货'), rows.find(x => x.kind === '盘点调整')]) { assert.ok(m.back); const v = await staff.post('/api/void', { doc: m.doc, key: key(), note: '再冲' }); assert.equal(v.s, 409); assert.match(v.o.error, /一起撤回/); } assert.equal((await stock())['X1长料有槽-甲件'], 1);
   await staff.ok('/api/sheets', { ...b, key: key() }); assert.equal((await stock())['X1长料有槽-甲件'], 16); // 撤回以后可以重新导
   // 已经发掉一部分，退回去会变负数
   await staff.ok('/api/doc', { ...one, key: key(), type: 'out', kind: '成品发货', lines: [{ item: item.id, qty: 10 }] }); const two = (await staff.ok('/api/sheets')).rows[0].id; assert.equal((await admin.post('/api/sheets/undo', { id: two, force: true })).s, 409); assert.equal((await stock())['X1长料有槽-甲件'], 6);
@@ -64,4 +66,9 @@ test('撤回：没人动过就全退回去，还能重新导', async () => {
   await admin.ok('/api/sheets', { ...b, key: key() }); assert.equal((await admin.ok('/api/data')).items.length, 4); const f = await admin.backup(), now = JSON.stringify((await admin.ok('/api/data')).items.map(i => [i.code, i.qty])), again = (await admin.ok('/api/sheets')).rows[0].id;
   await admin.ok('/api/sheets/undo', { id: again }); await admin.ok('/api/restore', { backup: f }); assert.equal(JSON.stringify((await admin.ok('/api/data')).items.map(i => [i.code, i.qty])), now);
   await admin.ok('/api/sheets/undo', { id: again }); assert.equal((await admin.ok('/api/data')).items.length, 0); // 恢复以后也还能撤回
+});
+test('物料用在订单里：撤回不删物料，开盘点单减回去', async () => {
+  const T = page(), { admin, sales } = await (await boot()).team(), b = body(T, T.readBook(fake())); await admin.ok('/api/sheets', b); const id = (await admin.ok('/api/sheets')).rows[0].id, item = (await admin.ok('/api/data')).items.find(i => i.code === 'X1长料有槽-甲件').id;
+  const customer = (await sales.ok('/api/customer', { name: '示例客户', key: key() })).id; await sales.ok('/api/order', { key: key(), customer, title: '单', date: '2026-12-31', due: '2099-01-01', lines: [{ name: '件', qty: 1, unit: '件', item }], steps: [{ name: '下料' }] });
+  assert.equal((await admin.ok('/api/sheets/uses', { id })).tied, true); assert.equal((await admin.post('/api/sheets/undo', { id })).s, 409); await admin.ok('/api/sheets/undo', { id, force: true }); assert.ok((await admin.ok('/api/data')).items.every(i => i.qty === 0));
 });

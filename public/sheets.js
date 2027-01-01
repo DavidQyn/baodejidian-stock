@@ -150,7 +150,10 @@ async function sheetFile(f, buf) {
 document.addEventListener('change', e => {
   const d = e.target.dataset; if (!d || page !== 'sheets' || !SH.book) return;
   if (d.shTake) { const [x] = SH.dup[d.shTake]; (x.w.take ??= {})[x.type] = e.target.checked; } else if (d.shRow) shOdd()[d.shRow].on = e.target.checked; else if (d.shMode) SH.book.sheets[d.shMode].mode = e.target.value; else if (d.shParty === undefined) return;
-  keepFocus(draw); if (!d.shTake) shLook().then(() => SH.book && keepFocus(draw), x => toast('danger', x.message)); // 客户、盘平变了，编号也跟着变，重新查
+  const look = () => shLook().then(() => SH.book && !SH.going && keepFocus(draw), x => toast('danger', x.message));
+  // 填完客户马上点“确认导入”：先别重画，不然按钮被换掉，点了没反应
+  if (d.shParty !== undefined) { clearTimeout(SH.wait); SH.wait = setTimeout(() => SH.book && !SH.going && look(), 300); return; }
+  keepFocus(draw); if (!d.shTake) look(); // 客户、盘平变了，编号也跟着变，重新查
 });
 document.addEventListener('input', e => { if (e.target.dataset?.shParty !== undefined) SH.party = e.target.value; });
 // 哪些没导入，跟着这次导入存下来，以后好查
@@ -160,7 +163,7 @@ Object.assign(ACT, {
   'sheet-no'() { Object.assign(SH, { book: null, look: null, name: '', party: '' }); draw(); },
   'sheet-take'(b) { for (const [d] of SH.dup) (d.w.take ??= {})[d.type] = b.dataset.v === '1'; keepFocus(draw); },
   async 'sheet-go'(b) {
-    const party = SH.party.trim(), box = $('[data-sh-party]'); if (!party) { setError(box, '请填写客户'); return box.focus(); } busy(b, true, '正在核对');
+    const party = SH.party.trim(), box = $('[data-sh-party]'); if (!party) { setError(box, '请填写客户'); return box.focus(); } busy(b, true, '正在核对'); SH.going = true;
     try {
       await shLook(); const p = shNow(), { out, wait, skip, dup } = p; // 再问一次，免得别人刚记过
       if (p.alien.length || wait.length || !out.length) { draw(); throw new Error(p.alien.length ? '有编码和别的物料重了' : wait.length ? '刚刚有人动过库存，现在不够记了，请再看一下' : '没有要导入的'); }
@@ -170,12 +173,12 @@ Object.assign(ACT, {
         const o = await call('/api/sheets', { key, name, party, note: shLeft(SH.book), skip, items: items.map(c => by.get(c)), docs: out.map(d => [d.type, d.kind, d.date, d.note, ks.get(d), d.lines.map(([c, q]) => [at.get(c), q])]) });
         Object.assign(SH, { book: null, look: null, name: '', rows: null }); M.rows = null; await load(); toast('success', o.again ? '已经导过了，没有重复记' : `导入好了，${fmt(o.n)} 张单`);
       });
-    } finally { if (b.isConnected) busy(b, false); }
+    } finally { SH.going = false; if (b.isConnected) busy(b, false); }
   },
   'sheet-note'(b) { const x = SH.rows.find(r => r.id === Number(b.dataset.id)); modal('这次没导入的', `<ul class="pf-v6-c-list" role="list">${x.note.split('；').map(t => `<li>${esc(t)}</li>`).join('')}</ul>`, btn('关闭', 'close', { kind: 'primary' })); },
   async 'sheet-undo'(b) {
     const x = SH.rows.find(r => r.id === Number(b.dataset.id)), u = await call('/api/sheets/uses', { id: x.id }), go = force => async () => { await call('/api/sheets/undo', { id: x.id, force }); SH.rows = null; M.rows = null; await load(); toast('success', '已经撤回'); };
-    if (!u.n) return confirmBox('撤回这次导入？', `“${esc(x.name)}”带进来的 ${fmt(x.docs)} 张单${x.items ? `和 ${fmt(x.items)} 种物料` : ''}都会删掉，日志里留一条“已撤回”。您在系统里自己记的不受影响。`, '撤回', go(false), 'danger');
-    confirmBox('这些物料后来又用过，还要撤回？', `导入以后，又有 ${u.n > 100 ? '100 张以上' : `${u.n} 张`}单子动过这些物料：${u.rows.map(r => `${esc(r.no)}（${esc(r.kind)}）`).join('，')}${u.n > u.rows.length ? ' 等' : ''}。<br><br>撤回的话，原来的单子和物料都留着，系统另开一张盘点单，把这次导进来的数减回去。减了会变成负数的，就不能撤回。`, '还是撤回', go(true), 'danger');
+    if (!u.n && !u.tied) return confirmBox('撤回这次导入？', `“${esc(x.name)}”带进来的 ${fmt(x.docs)} 张单${x.items ? `和 ${fmt(x.items)} 种物料` : ''}都会删掉，日志里留一条“已撤回”。您在系统里自己记的不受影响。`, '撤回', go(false), 'danger');
+    confirmBox('这些物料后来又用过，还要撤回？', `${u.n ? `导入以后，又有 ${u.n > 100 ? '100 张以上' : `${u.n} 张`}单子动过这些物料：${u.rows.map(r => `${esc(r.no)}（${esc(r.kind)}）`).join('，')}${u.n > u.rows.length ? ' 等' : ''}。` : '这些物料已经用在订单、预留或单价里了。'}<br><br>撤回的话，原来的单子和物料都留着，系统另开一张盘点单，把这次导进来的数减回去。减了会变成负数的，就不能撤回。`, '还是撤回', go(true), 'danger');
   },
 });

@@ -12,7 +12,7 @@ export const tables = ['sheets'];
 
 const KINDS = { in: ['客户来料', '其他入库'], out: ['成品发货', '报废'], count: ['盘点调整'] }, TWO = { in: 'RK', out: 'CK', count: 'PD' };
 const party = b => text(b.party, '客户', 60, true, 'party');
-const keys = v => (Array.isArray(v) && v.length <= 4000 ? v.map(keyOf) : list(null, 0, '表格'));
+const keys = v => { if (!Array.isArray(v) || !v.length) throw new Bad('表格是空的'); if (v.length > 4000) throw new Bad('单据太多，请分几次导'); return v.map(keyOf); };
 
 export const routes = {
   'GET /api/sheets': ['stock.w', async ({ d }) => ({ rows: await d.all('SELECT id,name,party,note,docs,items,skip,undone,undone_by,user,ts FROM sheets ORDER BY id DESC LIMIT 200') })],
@@ -60,12 +60,12 @@ export const routes = {
     return { n: docs.length };
   }],
   // 撤回以前先看：导入以后，这些物料又有过哪些出入库
-  'POST /api/sheets/uses': ['admin', async ({ d, b }) => { const id = intId(b.id), r = await d.all(`SELECT no, date, kind FROM docs WHERE id IN (${later(id)}) ORDER BY id DESC LIMIT 101`); return { rows: r.slice(0, 5), n: r.length }; }],
+  'POST /api/sheets/uses': ['admin', async ({ d, b }) => { const id = intId(b.id), r = await d.all(`SELECT no, date, kind FROM docs WHERE id IN (${later(id)}) ORDER BY id DESC LIMIT 101`); return { rows: r.slice(0, 5), n: r.length, tied: !!await d.one(tied(id)) }; }],
   // 整批撤回。没人动过的：单据、物料都删掉，数量退回去。后来又动过的：要 force，单据留着，开一张盘点单把这批的数减回去
   'POST /api/sheets/undo': ['admin', async ({ d, b, me, by }) => {
     const id = intId(b.id), s = await d.one('SELECT name, party, docs FROM sheets WHERE id=? AND undone=0', id); if (!s) throw new Bad('已经撤回了', 404);
-    const docs = `SELECT id FROM docs WHERE imp=${id}`, its = `SELECT DISTINCT item FROM lines WHERE doc IN (${docs})`, used = !!await d.one(`SELECT 1 x WHERE EXISTS(${later(id)})`), now = Date.now(), done = [d.q('UPDATE sheets SET undone=?, undone_by=? WHERE id=?', now, me.name, id), audit(d, by, '撤回导入', `${s.name}，${s.docs} 张单`)];
-    if (used && b.force !== true) throw new Bad('这些物料后来又有出入库，请刷新页面再看一下', 409); const live = d.guard('EXISTS(SELECT 1 FROM sheets WHERE id=? AND undone=0)', id);
+    const docs = `SELECT id FROM docs WHERE imp=${id}`, its = `SELECT DISTINCT item FROM lines WHERE doc IN (${docs})`, used = !!await d.one(`SELECT 1 x WHERE EXISTS(${later(id)})`) || !!await d.one(tied(id)), now = Date.now(), done = [d.q('UPDATE sheets SET undone=?, undone_by=? WHERE id=?', now, me.name, id), audit(d, by, '撤回导入', `${s.name}，${s.docs} 张单`)];
+    if (used && b.force !== true) throw new Bad('这些物料后来又用过，请刷新页面再看一下', 409); const live = d.guard('EXISTS(SELECT 1 FROM sheets WHERE id=? AND undone=0)', id);
     try {
       if (!used) await d.batch([live, d.guard(`NOT EXISTS(${later(id)})`), d.q(`UPDATE items SET qty=qty-(SELECT sum(l.qty) FROM lines l WHERE l.item=items.id AND l.doc IN (${docs})) WHERE id IN (${its})`), d.q(`DELETE FROM lines WHERE doc IN (${docs})`), d.q('DELETE FROM docs WHERE imp=?', id), d.q('DELETE FROM items WHERE imp=?', id), ...done]);
       else {
@@ -80,5 +80,7 @@ export const routes = {
     } return {};
   }, { sure: true }],
 };
+// 物料没有出入库，但已经用在订单、预留或单价里，删不掉
+const tied = id => `SELECT 1 x WHERE EXISTS(SELECT 1 FROM items i WHERE i.imp=${id} AND (EXISTS(SELECT 1 FROM order_lines WHERE item=i.id) OR EXISTS(SELECT 1 FROM holds WHERE item=i.id) OR EXISTS(SELECT 1 FROM item_prices WHERE id=i.id)))`;
 // 这一批之后，同样这些物料又有的出入库（别的批次、手工记的、冲销）
 const later = id => `SELECT l.doc FROM lines l WHERE l.item IN (SELECT item FROM lines WHERE doc IN (SELECT id FROM docs WHERE imp=${id})) AND l.id>(SELECT max(id) FROM lines WHERE doc IN (SELECT id FROM docs WHERE imp=${id})) AND l.doc NOT IN (SELECT id FROM docs WHERE imp=${id})`;

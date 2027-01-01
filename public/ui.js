@@ -118,11 +118,12 @@ function tabset(name, items, now = items[0][0]) {
   return `<div><div class="pf-v6-c-tabs" role="region" aria-label="${esc(name)}"><ul class="pf-v6-c-tabs__list" role="tablist" aria-label="${esc(name)}">${items.map(([k, t]) => `<li class="pf-v6-c-tabs__item ${k === now ? 'pf-m-current' : ''}" role="presentation"><button type="button" class="pf-v6-c-tabs__link" role="tab" id="${id}-${k}" aria-controls="${id}-${k}-p" aria-selected="${k === now}" ${k === now ? '' : 'tabindex="-1"'} data-act="tab"><span class="pf-v6-c-tabs__item-text">${esc(t)}</span></button></li>`).join('')}</ul></div>${items.map(([k, , html]) => `<section class="pf-v6-c-tab-content" id="${id}-${k}-p" role="tabpanel" aria-labelledby="${id}-${k}" tabindex="0" ${k === now ? '' : 'hidden'}><div class="pf-v6-c-tab-content__body pf-m-padding">${html}</div></section>`).join('')}</div>`;
 }
 function pickTab(b, focus) {
+  const was = $('.pf-m-current > [role="tab"]', b.closest('[role="tablist"]')), from = was && was !== b && boxOf(was);
   for (const x of $$('[role="tab"]', b.closest('[role="tablist"]'))) {
     const on = x === b; x.parentElement.classList.toggle('pf-m-current', on); x.setAttribute('aria-selected', on); if (on) x.removeAttribute('tabindex'); else x.tabIndex = -1;
     document.getElementById(x.getAttribute('aria-controls')).hidden = !on;
   }
-  if (focus) b.focus(); b.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  if (from) tabFrom(b, from); if (focus) b.focus(); b.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 document.addEventListener('keydown', e => {
   if (!e.target.matches?.('[role="tab"][data-act="tab"]')) return; const all = $$('[role="tab"]:enabled', e.target.closest('[role="tablist"]')), i = all.indexOf(e.target);
