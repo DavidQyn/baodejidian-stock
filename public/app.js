@@ -391,7 +391,7 @@ const VIEW = {
   },
   audit() {
     if (!audit) queueMicrotask(loadAudit);
-    return head('登录、改密码、改账号、下载备份这些事都记在这里。', '') + section(`${toolbar('audit', { mod: 'pf-m-no-padding', find: '搜账号、事情、说明、网络地址', q: auditQ })}<div id="list">${TABLE.audit()}</div>`);
+    return head('登录、改密码、改账号、下载备份这些事都记在这里。', '') + section(`${toolbar('audit', { mod: 'pf-m-no-padding', find: '搜账号、事情、网络地址、iPhone', q: auditQ })}<div id="list">${TABLE.audit()}</div>`);
   },
 };
 const TABLE = {
@@ -410,7 +410,7 @@ const TABLE = {
       + (M.rows ? pager('moves', s, M.rows.length, true, M.more) + (M.near ? `<p>只搜了最近 3000 条记录。${btn('搜更早的', 'moves-all', { kind: 'link inline' })}</p>` : '') : '');
   },
   audit() {
-    return table('安全记录', [{ t: '时间', c: a => stamp(a.ts) }, { t: '账号', c: a => esc(a.user) }, { t: '做了什么', c: a => esc(a.act) }, { t: '说明', c: a => esc(a.detail) }, { t: '网络地址', c: a => esc(a.place && a.place !== 'XX' ? `${a.ip}（${place(a.place)}）` : a.ip) }], audit && slice(audit, LIST.audit), { none: empty(auditQ ? '没有找到' : '还没有记录', '', '', { size: 'pf-m-sm' }) })
+    return table('安全记录', [{ t: '时间', c: a => stamp(a.ts) }, { t: '账号', c: a => esc(a.user) }, { t: '做了什么', c: a => esc(a.act) }, { t: '说明', c: a => esc(a.detail) }, { t: '网络地址', c: a => esc(a.place && a.place !== 'XX' ? `${a.ip}（${place(a.place)}）` : a.ip) }, { t: '设备', tip: AGENT_TIP, c: a => (a.agent ? esc(deviceOf(a.agent)) : a.ip ? '未记录' : '') }], audit && slice(audit, LIST.audit), { none: empty(auditQ ? '没有找到' : '还没有记录', '', '', { size: 'pf-m-sm' }) })
       + (audit ? pager('audit', LIST.audit, audit.length, true) + (auditMore ? btn('再看更早的', 'audit-more', { kind: 'link' }) : '') : '');
   },
 };

@@ -62,7 +62,7 @@ export const db = env => ({
   guard: (cond, ...a) => env.DB.prepare(`INSERT INTO guard(ok) SELECT CASE WHEN (${cond}) THEN 1 ELSE 0 END`).bind(...a),
 });
 export const isErr = (e, s) => String(e && e.message).includes(s) || String(e?.cause?.message ?? '').includes(s);
-export const audit = (d, who, act, detail = '') => d.q('INSERT INTO audit(ts,user,ip,place,act,detail) VALUES(?,?,?,?,?,?)', Date.now(), who.name || '', who.ip || '', who.place || '', act, String(detail).slice(0, 300));
+export const audit = (d, who, act, detail = '') => d.q('INSERT INTO audit(ts,user,ip,place,agent,act,detail) VALUES(?,?,?,?,?,?,?)', Date.now(), who.name || '', who.ip || '', who.place || '', who.agent || '', act, String(detail).slice(0, 300));
 // 要让管理员马上知道的事，在通知里放 7 天。同一件事、同一个人，一天只记一次。返回两句放进 batch 的话
 export const alarm = (d, kind, user, name = '', note = '') => d.q('INSERT INTO alerts(kind,user,day,ts,name,note) VALUES(?,?,?,?,?,?) ON CONFLICT DO NOTHING', kind, user, today(), Date.now(), name, note);
 // 单号：前缀 + 日期 + 三位流水，在数据库里算，几个人同时开单也不会重号
