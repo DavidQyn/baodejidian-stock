@@ -38,7 +38,7 @@ ACT.avatar = () => {
     <div data-av="text">${field('text', '文字', { value: m?.[2] || nameText(u.name), help: '最多 2 个字。', attrs: 'maxlength="4" autocomplete="off"' })}</div>
     <div data-av="text" class="pf-v6-c-form__group"><div class="pf-v6-c-form__group-label" id="av-color"><span class="pf-v6-c-form__label"><span class="pf-v6-c-form__label-text">颜色</span></span></div><div class="pf-v6-c-form__group-control av-colors">${toggles(Object.entries(AV_COLORS).map(([k, t]) => ({ t, on: k === S.color, act: 'avatar-color', data: { k } })), 'aria-labelledby="av-color"')}</div></div>
     <div data-av="photo">${btn('选照片', 'avatar-pick')}<input type="file" accept="image/*" data-av-file hidden></div>`, '保存', async (v, f, box) => {
-    if (S.kind === 'photo' && !S.photo) throw new Error('请先选一张照片'); await call('/api/avatar', { avatar: L.value() }); users = null; await load(); DONE(box, '头像改好了');
+    if (S.kind === 'photo' && !S.photo) throw new Error('请先选一张照片'); await call('/api/avatar', { avatar: L.value() }); D.me.avatar = L.value(); users = null; draw(); DONE(box, '头像改好了');
   });
   L.value = () => (S.kind === 'photo' ? S.photo : S.kind === 'text' ? `t:${S.color}:${[...$('[name=text]', L.el).value.trim()].slice(0, 2).join('') || nameText(u.name)}` : S.seed);
   L.av = () => { $('[data-av-see]', L.el).innerHTML = avatar({ name: u.name, avatar: L.value() }, 'xl'); for (const x of $$('[data-av]', L.el)) x.hidden = x.dataset.av !== S.kind; };

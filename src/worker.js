@@ -12,16 +12,18 @@ import * as notices from './notices.js';
 import * as home from './home.js';
 import * as backup from './backup.js';
 import * as sessions from './sessions.js';
+import * as sheets from './sheets.js';
 import * as versions from './versions.js';
+import * as web from './web.js';
 import * as applogin from './applogin.js';
 
 // 新模块加在这里。每个模块可以有 schema（建表）、tables（要备份的表）、routes（接口）、notices（通知）
-const MODULES = [auth, stock, crm, orders, papers, quotes, notices, home, versions, sessions, applogin, { notices: backup.notices }];
+const MODULES = [auth, stock, crm, orders, papers, quotes, web, notices, home, versions, sessions, sheets, applogin, { notices: backup.notices }];
 
 const TABLES = MODULES.flatMap(m => m.tables || []);
 const ROUTES = Object.assign({}, ...MODULES.map(m => m.routes), backup.backupRoutes(TABLES));
 // 这些接口不改库存、订单这类大家共用的数据，做完不用让别的页面重新读
-const QUIET = new Set([...Object.keys(auth.routes).filter(k => k !== 'POST /api/avatar'), ...Object.keys(notices.routes), ...Object.keys(sessions.routes), ...Object.keys(applogin.routes), 'POST /api/drawing/part', 'POST /api/backups']);
+const QUIET = new Set([...Object.keys(auth.routes), ...Object.keys(notices.routes), ...Object.keys(sessions.routes), ...Object.keys(applogin.routes), 'POST /api/drawing/part', 'POST /api/backups', 'POST /api/sheets/check', 'POST /api/web/enquiry']); // 官网提交不算改动，免得陌生人让版本号一直变
 const SCHEMA = [['base-1', [`CREATE TABLE meta(k TEXT PRIMARY KEY, v TEXT NOT NULL)`, `CREATE TABLE guard(ok INTEGER CONSTRAINT guard_ok CHECK(ok=1))`]], ...MODULES.flatMap(m => m.schema || [])];
 
 /* ---------- 建表：第一次打开时自动建，以后只加不改 ---------- */
@@ -37,9 +39,9 @@ async function build(env) {
 }
 
 const SAFE = { 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'same-origin', 'Strict-Transport-Security': 'max-age=31536000', 'X-Robots-Tag': 'noindex, nofollow', 'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'", 'Cross-Origin-Resource-Policy': 'same-origin', 'Cross-Origin-Opener-Policy': 'same-origin' };
-async function readBody(req, url, max) {
+async function readBody(req, url, max, sites = []) {
   if (!/^application\/json\b/i.test(req.headers.get('Content-Type') || '')) throw new Bad('请求格式不对', 415);
-  if (req.headers.get('Origin') !== url.origin) throw new Bad('来源不对', 403); // 别的网站不能替用户提交
+  if (req.headers.get('Origin') !== url.origin && !sites.includes(req.headers.get('Origin'))) throw new Bad('来源不对', 403); // 别的网站不能替用户提交
   if (Number(req.headers.get('Content-Length')) > max) throw new Bad('内容太大', 413);
   const parts = []; let n = 0;
   for await (const p of req.body || []) { n += p.length; if (n > max) throw new Bad('内容太大', 413); parts.push(p); }
@@ -59,8 +61,8 @@ const BASE = "SELECT k, v FROM meta WHERE k IN ('vault','rev')", base = rows => 
 export default {
   // 定时：每天凌晨一分钟叫一次，每次做一段备份，做完就不再做
   async scheduled(event, env) {
-    if (!auth.ready(env) || !env.BACKUP) return; await (built ??= build(env).catch(e => { built = null; throw e; }));
-    const d = db(env), { raw, rev } = base(await d.all(BASE)), keys = raw ? await openVault(env, raw) : null; if (keys) await backup.auto({ d, env: { ...env, keys }, raw, rev }, TABLES);
+    if (!auth.ready(env)) return; await (built ??= build(env).catch(e => { built = null; throw e; }));
+    const d = db(env); await web.sweep(d).run(); if (!env.BACKUP) return; const { raw, rev } = base(await d.all(BASE)), keys = raw ? await openVault(env, raw) : null; if (keys) await backup.auto({ d, env: { ...env, keys }, raw, rev }, TABLES);
   },
   async fetch(req, env) {
     const url = new URL(req.url), headers = new Headers({ ...SAFE, 'Cache-Control': 'no-store' });
@@ -68,6 +70,10 @@ export default {
     if (env.VERSION?.id) headers.set('X-Version', env.VERSION.id);
     const json = (code, o) => { headers.set('Content-Type', 'application/json; charset=utf-8'); return new Response(JSON.stringify(o), { status: code, headers }); };
     try {
+      // 官网要用的接口（路由第三项写 { web: true }）：只让官网的网页读到结果，不带登录信息
+      const site = req.headers.get('Origin'), open = m => Object.hasOwn(ROUTES, `${m} ${url.pathname}`) && ROUTES[`${m} ${url.pathname}`][2]?.web;
+      if (open('GET') || open('POST')) { headers.set('Vary', 'Origin'); if (web.SITES.includes(site)) headers.set('Access-Control-Allow-Origin', site); }
+      if (req.method === 'OPTIONS' && open('POST')) { headers.set('Access-Control-Allow-Methods', 'POST'); headers.set('Access-Control-Allow-Headers', 'Content-Type'); headers.set('Access-Control-Max-Age', '86400'); return new Response(null, { status: 204, headers }); }
       const id = `${req.method} ${url.pathname}`, r = Object.hasOwn(ROUTES, id) ? ROUTES[id] : null; if (!r) throw new Bad('没有这个接口', 404);
       const status = id === 'GET /api/status';
       // 不用登录的接口最容易被人刷，按来源限次数。没有配这一项就跳过
@@ -82,7 +88,7 @@ export default {
       if (r[0] !== null && !me) throw new Bad('请先登录', 401);
       if (r[0] && !has(me, r[0])) throw new Bad('您的账号没有这个权限', 403);
       if (me) await auth.gate(req, d, me, r[0], r[2]);
-      const b = req.method === 'POST' ? r[2]?.raw ? await readRaw(req, url, r[2].raw) : await readBody(req, url, r[0] === null ? 4096 : id === 'POST /api/restore' ? 30e6 : 2e6) : null;
+      const b = req.method === 'POST' ? r[2]?.raw ? await readRaw(req, url, r[2].raw) : await readBody(req, url, r[0] === null ? 4096 : id === 'POST /api/restore' ? 30e6 : 2e6, r[2]?.web ? web.SITES : []) : null;
       const out = await r[1]({ req, env: { ...env, keys }, keys, raw, rev, url, d, b, me, ip, headers, by: { name: me?.name, ip, place: req.cf?.country || '', agent: (req.headers.get('User-Agent') || '').slice(0, 250) }, modules: MODULES });
       // 有人改了东西，版本号加一。页面定时刷新时先对版本号，没变就不用重新读
       if (req.method === 'POST' && !QUIET.has(id)) await d.run("INSERT INTO meta(k,v) VALUES('rev','1') ON CONFLICT(k) DO UPDATE SET v=v+1");

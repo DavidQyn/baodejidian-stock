@@ -6,6 +6,7 @@ import { open, seal } from './vault.js';
 import { createStmts, made, readOrder, why } from './orders.js';
 import { explain, postStmts } from './stock.js';
 import { settings } from './papers.js';
+import { handle, logIn } from './crm.js';
 
 const Q = globalThis.quoteMath, J = JSON.stringify;
 export const schema = [['quotes-1', [
@@ -87,7 +88,7 @@ const GONE = '这张报价刚被别人改过。请关掉重新打开，看过新
 async function whyNot(d, id, rev) { const q = await d.one('SELECT status, rev FROM quotes WHERE id=?', id); return !q ? new Bad('找不到这张报价', 404) : q.status === 'won' ? new Bad('已经转成订单了，不能再改', 409) : q.rev !== rev ? new Bad(GONE, 409) : null; }
 const revOf = v => { const n = Number(v); if (v == null || !Number.isSafeInteger(n)) throw new Bad('提交的内容不对，请刷新页面'); return n; };
 
-async function save(d, env, b, me) {
+async function save(d, env, b, me, by) {
   const key = keyOf(b.key);
   if (b.id == null) {
     const old = () => d.one('SELECT id, no FROM quotes WHERE key=?', key), was = await old(); if (was) return was;
@@ -95,7 +96,7 @@ async function save(d, env, b, me) {
     try {
       await d.batch([d.guard('EXISTS(SELECT 1 FROM customers WHERE id=? AND off=0)', customer), d.guard('? IS NULL OR EXISTS(SELECT 1 FROM enquiries WHERE id=? AND customer=?)', enquiry, enquiry, customer),
         d.q(`INSERT INTO quotes(no,customer,enquiry,title,qty,unit,valid,total,body_x,demo,user,ts,key) SELECT ${NO('quotes')},id,?,?,?,?,?,?,?,demo,?,?,? FROM customers WHERE id=?`, p, p, enquiry, x.title, x.qty, x.unit, x.valid, x.total, await seal(env, 'quotes.body', J(x.body), key), me.name, Date.now(), key, customer),
-        ...await moveEnquiry(d, env, me, enquiry, ['new'], 'quoting', '开始报价')]);
+        ...await moveEnquiry(d, env, me, enquiry, ['new'], 'quoting', '开始报价'), ...(enquiry ? handle(d, by, enquiry) : []), logIn('quotes')(d, by, '新增报价', 'no', 'key=?7', key)]);
     } catch (e) {
       if (isErr(e, 'quotes.key')) return old(); if (!isErr(e, 'guard')) throw e;
       const c = await d.one('SELECT off FROM customers WHERE id=?', customer); throw new Bad(!c ? '请选择客户' : c.off ? '这个客户已停用，请先启用' : '这条询价不是这个客户的', 409, { field: 'customer' });
@@ -110,7 +111,7 @@ async function save(d, env, b, me) {
 }
 
 /* ---------- 转成订单：建订单、预留材料、改报价和询价，一起成功或者一起撤销 ---------- */
-async function toOrder(d, env, b, me) {
+async function toOrder(d, env, b, me, by) {
   const key = keyOf(b.key), old = await made(d, key); if (old) return old;
   const id = intId(b.id), rev = revOf(b.rev), q = await d.one('SELECT * FROM quotes WHERE id=?', id); if (!q) throw new Bad('找不到这张报价', 404);
   const stop = await whyNot(d, id, rev); if (stop) throw stop; if (q.status === 'lost') throw new Bad('这张报价标成了“没谈成”，请先重新打开', 409);
@@ -121,7 +122,7 @@ async function toOrder(d, env, b, me) {
     await d.batch([d.guard("EXISTS(SELECT 1 FROM quotes WHERE id=? AND rev=? AND status IN('draft','sent'))", id, rev), ...createStmts(d, x, key, me),
       ...(rows.length ? [d.q('INSERT INTO holds(ord,item,qty,user,ts) SELECT (SELECT id FROM orders WHERE key=?), value->>0, value->>1, ?, ? FROM json_each(?)', key, me.name, Date.now(), J(rows))] : []),
       d.q("UPDATE quotes SET status='won', ord=(SELECT id FROM orders WHERE key=?), rev=rev+1 WHERE id=?", key, id),
-      ...await moveEnquiry(d, env, me, q.enquiry, ['new', 'quoting', 'quoted'], 'won', `报价 ${q.no} 转成订单`, q.total)]);
+      ...await moveEnquiry(d, env, me, q.enquiry, ['new', 'quoting', 'quoted'], 'won', `报价 ${q.no} 转成订单`, q.total), audit(d, by, '报价转成订单', q.no)]);
   } catch (e) { if (isErr(e, 'orders.key')) return made(d, key); throw (isErr(e, 'guard') && await whyNot(d, id, rev)) || await why(d, e, x); }
   return made(d, key);
 }
@@ -144,11 +145,11 @@ export const routes = {
     const id = intId(url.searchParams.get('id')), r = await d.one(`${ROW} WHERE q.id=?`, id); if (!r) throw new Bad('找不到这张报价', 404);
     const [raw, set] = await Promise.all([d.one('SELECT body_x, key FROM quotes WHERE id=?', id), settings(d, env)]), { name, address, phone } = set.company; return { ...rowOut(r), company: { name, address, phone }, body: JSON.parse(await open(env, 'quotes.body', raw.body_x, raw.key)) };
   }],
-  'POST /api/quote': ['money', ({ d, env, b, me }) => save(d, env, b, me)],
-  'POST /api/quote/status': ['money', async ({ d, env, b, me }) => {
+  'POST /api/quote': ['money', ({ d, env, b, me, by }) => save(d, env, b, me, by)],
+  'POST /api/quote/status': ['money', async ({ d, env, b, me, by }) => {
     const id = intId(b.id), { from, to } = b; if (typeof from !== 'string' || typeof to !== 'string' || !TURN[`${from}>${to}`]) throw new Bad('状态不对，请刷新页面');
     const q = await d.one('SELECT no, enquiry, total FROM quotes WHERE id=?', id); if (!q) throw new Bad('找不到这张报价', 404);
-    try { await d.batch([d.guard('(SELECT status FROM quotes WHERE id=?)=?', id, from), d.q('UPDATE quotes SET status=?, rev=rev+1 WHERE id=?', to, id), ...(to === 'sent' ? await moveEnquiry(d, env, me, q.enquiry, ['new', 'quoting'], 'quoted', `报价 ${q.no} 已发给客户`, q.total) : [])]); }
+    try { await d.batch([d.guard('(SELECT status FROM quotes WHERE id=?)=?', id, from), d.q('UPDATE quotes SET status=?, rev=rev+1 WHERE id=?', to, id), ...(to === 'sent' ? await moveEnquiry(d, env, me, q.enquiry, ['new', 'quoting'], 'quoted', `报价 ${q.no} 已发给客户`, q.total) : []), ...(to === 'sent' && q.enquiry ? handle(d, by, q.enquiry, true) : []), audit(d, by, to === 'sent' ? '报价发给客户' : '改报价状态', `${q.no}，从“${STATUS[from]}”改成“${STATUS[to]}”`)]); }
     catch (e) { if (!isErr(e, 'guard')) throw e; const now = await d.one('SELECT status FROM quotes WHERE id=?', id); if (now?.status !== to) throw new Bad(now ? `这张报价刚变成“${STATUS[now.status]}”，请看过再改` : '找不到这张报价', 409); }
     return {};
   }],
@@ -156,7 +157,7 @@ export const routes = {
     const id = intId(b.id), q = await d.one('SELECT no, status FROM quotes WHERE id=?', id); if (!q) return {}; const no = new Bad('只有草稿能删。发过的可以标成“没谈成”。', 409); if (q.status !== 'draft') throw no;
     try { await d.batch([d.guard("EXISTS(SELECT 1 FROM quotes WHERE id=? AND status='draft')", id), d.q('DELETE FROM quotes WHERE id=?', id), audit(d, by, '删除报价', q.no)]); } catch (e) { if (isErr(e, 'guard')) throw no; throw e; } return {};
   }],
-  'POST /api/quote/order': ['money', ({ d, env, b, me }) => toOrder(d, env, b, me)],
+  'POST /api/quote/order': ['money', ({ d, env, b, me, by }) => toOrder(d, env, b, me, by)],
   'GET /api/quote/set': ['money', async ({ d, env }) => {
     const [set, prices] = await Promise.all([readSet(d, env), d.all('SELECT id, price, scrap, user, ts FROM item_prices')]); return { set, prices: prices.map(p => ({ ...p, price: p.price / 100, scrap: p.scrap / 100 })) };
   }],

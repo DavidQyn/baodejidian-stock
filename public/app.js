@@ -533,6 +533,7 @@ async function readFile(input) {
     let s; try { s = new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch { s = new TextDecoder('gb18030').decode(buf); } // 中文 Windows 的 Excel 存 CSV 用 GBK
     const t = $('[data-paste]', box); t.value = s; $('[data-file-name]', box).value = f.name; layers.at(-1).dirty = true; previewPaste(t); return;
   }
+  if (kind === 'sheet') return sheetFile(f, buf);
   const t = new TextDecoder().decode(buf);
   if (t.startsWith('{"app":"baodejidian-stock"')) pickedBackup = { name: f.name, data: t }; else { pickedBackup = null; toast('danger', '这不是备份文件，请重新选'); }
   draw();
@@ -647,10 +648,11 @@ function countInput(el) {
 /* ---------- 账号和安全 ---------- */
 const own = v => deriveKey(D.me.name, v);
 const NOW_PASS = title => field('old', title, { need: 1, type: 'password', attrs: 'autocomplete="current-password" maxlength="200"' });
-function passForm() {
-  formModal('改密码', NOW_PASS('现在的密码') + newPassFields('新密码', D.me.name), '改好', async (v, f, L) => {
+async function passForm() {
+  const r = passkeys?.keys ? passkeys : await call('/api/passkeys'), ks = r.keys;
+  formModal('改密码', NOW_PASS('现在的密码') + newPassFields('新密码', D.me.name) + (ks.length ? `<div class="pf-v6-c-form__group" role="group" aria-labelledby="pk-t"><div class="pf-v6-c-form__group-label" id="pk-t"><span class="pf-v6-c-form__label"><span class="pf-v6-c-form__label-text">一起删掉的通行密钥</span></span></div><div class="pf-v6-c-form__group-control pf-m-stack">${ks.map((k, i) => `<div class="pf-v6-c-check"><input class="pf-v6-c-check__input" type="checkbox" id="pk-${i}" data-pk="${esc(k.id)}" checked><label class="pf-v6-c-check__label" for="pk-${i}">${esc(k.name)}</label><span class="pf-v6-c-check__description">${stamp(k.made)} 加的</span></div>`).join('')}${helper(newId(), '怕别人知道密码才改的，请都删掉，以后再重新加。确定是自己的，可以去掉勾留下。')}</div></div>` : ''), '改好', async (v, f, L) => {
     const [old, pass] = [await own(v.old), await freshKey(v.pass)];
-    await call('/api/password', { old, pass }, true); DONE(L, '密码改好了，其他设备要重新登录');
+    await call('/api/password', { old, pass, keep: $$('[data-pk]', L.el).filter(x => !x.checked).map(x => x.dataset.pk) }, true); passkeys = null; DONE(L, '密码改好了，其他设备要重新登录'); await load(); draw();
   }, { check: v => ({ ...checkNewPass(D.me.name)(v), ...(v.pass && v.pass === v.old ? { pass: '新密码不能和现在的一样' } : {}) }) });
 }
 const CODE_IF = () => (D.me.otp ? field('code', '现在的动态码', { ...OTP_FIELD[2] }) : ''), checkIf = () => (D.me.otp ? checkCode('code') : null);
@@ -781,7 +783,7 @@ const ACT = {
     } catch (e) { throw new Error(`备份没有下载完，没有存成文件。${e.message}`); } finally { if (b.isConnected) busy(b, false); }
   },
   file: b => $('[data-file]', b.closest('.pf-v6-c-file-upload')).click(),
-  'file-clear'(b) { if (b.dataset.kind === 'json') { pickedBackup = null; return draw(); } const box = b.closest('.pf-v6-c-file-upload'); $('[data-file-name]', box).value = ''; const t = $('[data-paste]', box); t.value = ''; previewPaste(t); t.focus(); },
+  'file-clear'(b) { if (b.dataset.kind === 'json') { pickedBackup = null; return draw(); } if (b.dataset.kind === 'sheet') return ACT['sheet-no'](); const box = b.closest('.pf-v6-c-file-upload'); $('[data-file-name]', box).value = ''; const t = $('[data-paste]', box); t.value = ''; previewPaste(t); t.focus(); },
   restore: () => restoreBox(false),
 };
 // 别的系统的备份，要再填那个系统的恢复码
