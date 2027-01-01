@@ -42,7 +42,8 @@ test('假的都挡住', async () => {
   await bad(d.sign(await t(), { origin: 'https://evil.example' })); await bad(d.sign(await t(), { host: 'evil.example' })); await bad(d.sign(await t(), { cross: true })); await bad(d.sign(await t(), { type: 'webauthn.create' }));
   await bad(d.sign(await t(), { flags: 0x01 })); await bad(d.sign(await t(), { flags: 0x04 })); // 没确认本人、没人在场
   const other = new Device(); other.id = d.id; await bad(other.sign(await t())); await bad(new Device().sign(await t()), 401); // 别人的钥匙、没登记过的
-  const x = d.sign(await t()); await bad({ ...x, sig: x.sig.slice(0, -4) + 'AAAA' }); await bad({ ...x, user: b64(randomBytes(32)) }, 401); await bad({ ...x, auth: 1 }); await bad({}); 
+  const x = d.sign(await t()); await bad({ ...x, sig: x.sig.slice(0, -4) + 'AAAA' }); await bad({ ...x, user: b64(randomBytes(32)) }, 401); await bad({ ...x, auth: 1 });
+  const before = sql('SELECT (SELECT count(*) FROM audit) a, (SELECT count(*) FROM tries) t')[0]; for (const id of [undefined, 5, '<b>', 'A'.repeat(1500), b64(randomBytes(32))]) await bad({ ...x, id }, 401); assert.deepEqual(sql('SELECT (SELECT count(*) FROM audit) a, (SELECT count(*) FROM tries) t')[0], before); // 乱发的一行都不写
   await bad(d.sign({ challenge: b64(randomBytes(40)) })); const q = Buffer.from((await t()).challenge, 'base64url'); q[3] ^= 1; await bad(d.sign({ challenge: b64(q) })); // 自己编的、改过时间的考题
   await bad(d.sign(await sales.ok('/api/passkey/new', {}))); // 登记用的考题不能拿来登录
   const ok = d.sign(await t()); assert.equal((await new Client().post('/api/passkey/login', { ...ok, as: 'staff' })).s, 200); await bad(ok, 409); // 同一份不能交两次
@@ -67,4 +68,11 @@ test('只能删自己的；删掉、停用、管理员重设密码以后都不�
   const e = await add(sales), u = (await admin.ok('/api/users')).users.find(x => x.name === 'sales'); await admin.ok('/api/user', { id: u.id, role: 'sales', off: false, pass: admin.fresh('sales', 'again ' + PASS) }); assert.equal((await enter(e)).s, 401);
   assert.equal(sql('SELECT count(*) n FROM passkeys WHERE user=?', u.id)[0].n, 0);
   const f = (await new Client().login('sales', 'again ' + PASS, 'staff')); assert.equal(f.s, 200);
+});
+test('加一把就提醒本人和管理员，删不掉；改密码默认一起删，可以留下自己的；试太多次只锁那一把', async () => {
+  const list = async c => (await c.ok('/api/notices')).rows.filter(r => r.id.startsWith('alert:key:')), n = (await list(staff)).length, a = await add(staff), b = await add(staff), l = await list(staff); assert.equal(l.length, n + 2); assert.ok(l[0].stays);
+  assert.ok((await list(admin)).length >= n + 2); await staff.ok('/api/notices/read', { ids: l.map(r => r.id), gone: true }); assert.equal((await list(staff)).length, n + 2); assert.ok((await list(staff)).every(r => r.read));
+  await staff.ok('/api/password', { old: await staff.pass('staff', PASS), pass: staff.fresh('staff', 'next ' + PASS), keep: [b64(a.id)] }); assert.equal((await enter(a)).s, 200); assert.equal((await enter(b)).s, 401); assert.equal((await staff.ok('/api/passkeys')).keys.length, 1);
+  const c = await add(staff), x = new Client(), wrong = new Device(); wrong.id = c.id; let last; for (let i = 0; i < 31; i++) last = await x.post('/api/passkey/login', { ...wrong.sign(await start(x)), as: 'staff' }); assert.equal(last.s, 429); assert.equal((await enter(a)).s, 200); assert.equal((await enter(c)).s, 429);
+  await staff.ok('/api/password', { old: await staff.pass('staff', 'next ' + PASS), pass: staff.fresh('staff', PASS) }); assert.equal((await enter(a)).s, 401);
 });

@@ -12,7 +12,7 @@ function bell() {
   return `<button type="button" class="${B} ${!n ? 'pf-m-plain' : `pf-m-stateful ${list.some(r => r.level === 'danger') ? 'pf-m-attention' : 'pf-m-unread'}`} ${open ? 'pf-m-clicked' : ''}" data-act="notes" aria-expanded="${open}" aria-label="${n ? `通知，${n} 条没看` : '通知'}"><span class="${B}__icon ${n ? 'pf-m-start' : ''}">${icon('bell')}</span>${n ? `<span class="${B}__text">${n > 99 ? '99+' : n}</span>` : ''}</button>`;
 }
 function noteItem(r) {
-  return `<li class="pf-v6-c-notification-drawer__list-item pf-m-hoverable pf-m-${r.level} ${r.read ? 'pf-m-read' : ''}" tabindex="0" data-act="note" data-id="${esc(r.id)}"><div class="pf-v6-c-notification-drawer__list-item-header"><span class="pf-v6-c-notification-drawer__list-item-header-icon">${icon(r.level)}</span><h2 class="pf-v6-c-notification-drawer__list-item-header-title"><span class="pf-v6-screen-reader">${r.read ? '已看过，' : '没看过，'}${NOTE_SAY[r.level]}</span>${esc(r.title)}</h2></div><div class="pf-v6-c-notification-drawer__list-item-action">${r.read ? '' : iconBtn('check', 'note-read', `把“${r.title}”标为已读`, { data: { id: r.id, tip: '标为已读' } })}${iconBtn('trash', 'note-del', `删除“${r.title}”`, { data: { id: r.id, tip: '删除' } })}</div><div class="pf-v6-c-notification-drawer__list-item-description">${esc(r.text)}</div></li>`;
+  return `<li class="pf-v6-c-notification-drawer__list-item pf-m-hoverable pf-m-${r.level} ${r.read ? 'pf-m-read' : ''}" tabindex="0" data-act="note" data-id="${esc(r.id)}"><div class="pf-v6-c-notification-drawer__list-item-header"><span class="pf-v6-c-notification-drawer__list-item-header-icon">${icon(r.level)}</span><h2 class="pf-v6-c-notification-drawer__list-item-header-title"><span class="pf-v6-screen-reader">${r.read ? '已看过，' : '没看过，'}${NOTE_SAY[r.level]}</span>${esc(r.title)}</h2></div><div class="pf-v6-c-notification-drawer__list-item-action">${r.read ? '' : iconBtn('check', 'note-read', `把“${r.title}”标为已读`, { data: { id: r.id, tip: '标为已读' } })}${r.stays ? '' : iconBtn('trash', 'note-del', `删除“${r.title}”`, { data: { id: r.id, tip: '删除' } })}</div><div class="pf-v6-c-notification-drawer__list-item-description">${esc(r.text)}</div></li>`;
 }
 function noteDrawer() {
   const X = 'pf-v6-c-notification-drawer', n = noteNew().length, kinds = [...new Set((NOTE.rows || []).map(r => r.kind))].sort((a, b) => Object.keys(NOTE_KIND).indexOf(a) - Object.keys(NOTE_KIND).indexOf(b));
@@ -58,10 +58,10 @@ async function noteDel(ids) {
   const next = NOTE.rows[Math.min(at, NOTE.rows.length - 1)], b = next && $$('[data-act="note-del"]').find(x => x.dataset.id === next.id); (b && b.offsetParent ? b : $('#notes-title')).focus({ preventScroll: true });
   try { await call('/api/notices/read', { ids, gone: true }, true); } catch (e) { NOTE.rows = old; noteDraw(); throw e; }
 }
-MENUS.notes = () => [[{ t: '全部标为已读', act: 'notes-read', off: !noteNew().length }, { t: '删除看过的', act: 'notes-del', off: !(NOTE.rows || []).some(r => r.read) }]];
+MENUS.notes = () => [[{ t: '全部标为已读', act: 'notes-read', off: !noteNew().length }, { t: '删除看过的', act: 'notes-del', off: !(NOTE.rows || []).some(r => r.read && !r.stays) }]];
 Object.assign(ACT, {
   notes: () => noteOpen(!$('#notices.pf-m-expanded')), 'notes-close': () => noteOpen(false), 'notes-again': noteLoad,
-  'notes-read': () => noteRead(noteNew().map(r => r.id)), 'note-read': b => noteRead([b.dataset.id]), 'note-del': b => noteDel([b.dataset.id]), 'notes-del': () => noteDel(NOTE.rows.filter(r => r.read).map(r => r.id)),
+  'notes-read': () => noteRead(noteNew().map(r => r.id)), 'note-read': b => noteRead([b.dataset.id]), 'note-del': b => noteDel([b.dataset.id]), 'notes-del': () => noteDel(NOTE.rows.filter(r => r.read && !r.stays).map(r => r.id)),
   'notes-group'(b) { const k = b.dataset.kind; if (NOTE.shut.has(k)) NOTE.shut.delete(k); else NOTE.shut.add(k); noteDraw(); },
   note(b) { // 点一条：标成已读，再去那一页。手机上抽屉占满屏，顺手关掉
     const r = NOTE.rows.find(x => x.id === b.dataset.id); if (!r) return; const p = noteRead([r.id]);

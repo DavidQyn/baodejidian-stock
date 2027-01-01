@@ -70,7 +70,7 @@ export const alive = now => `s.seen>CASE u.role ${Object.entries(IDLE).map(([k, 
 const ipOf = req => req.headers.get('CF-Connecting-IP') || '本机', address = ip => { const v4 = /^(?:::ffff:)?(\d+\.\d+\.\d+\.\d+)$/i.exec(ip); return { ip4: v4 ? v4[1] : '', ip6: !v4 && ip.includes(':') ? ip.toLowerCase() : '' }; };
 export { address };
 // 管理员封了的网络不能登录
-const notBlocked = async c => { if (await c.d.one('SELECT 1 x FROM blocks WHERE net=? AND until>?', network(c.ip), Date.now())) { throw new Bad('这个网络暂时不能登录，请找管理员', 403); } };
+const notBlocked = async c => { if (await c.d.one('SELECT 1 x FROM blocks WHERE net=? AND until>?', network(c.ip), Date.now())) { throw new Bad('这个网络暂时不能登录，请找管理员。管理员请换手机流量登录，再到“在线设备”里解封', 403); } };
 export async function whoQuery(req, d) {
   const t = tokenOf(req), now = Date.now();
   return d.q(`SELECT u.id,u.name,u.role,u.otp IS NOT NULL otp,u.must,s.sure,s.seen,s.rowid sid,s.ip4,s.ip6,EXISTS(SELECT 1 FROM passkeys WHERE user=u.id AND host=?3) passkey FROM sessions s JOIN users u ON u.id=s.user WHERE s.hash=?1 AND s.exp>?2 AND u.off=0 AND ${alive(now)} AND NOT EXISTS(SELECT 1 FROM blocks WHERE net=?4 AND until>?2)`, await sha(t || ''), now, new URL(req.url).hostname, network(ipOf(req)));
@@ -144,16 +144,25 @@ export const schema = [['auth-1', [
   // 在线设备：两种地址、国家、浏览器报的名字；blocks 是暂时不让登录的网络
   ...['ip4', 'ip6', 'place', 'agent'].map(k => `ALTER TABLE sessions ADD COLUMN ${k} TEXT NOT NULL DEFAULT ''`), 'ALTER TABLE sessions ADD COLUMN made INTEGER NOT NULL DEFAULT 0',
   `CREATE TABLE blocks(net TEXT PRIMARY KEY, until INTEGER NOT NULL, by TEXT NOT NULL, made INTEGER NOT NULL) WITHOUT ROWID`,
-]], ['auth-8', [`ALTER TABLE audit ADD COLUMN agent TEXT NOT NULL DEFAULT ''`]], ['auth-9', ['say4', 'say6'].map(k => `ALTER TABLE sessions ADD COLUMN ${k} TEXT NOT NULL DEFAULT ''`)]];
+]], ['auth-8', [`ALTER TABLE audit ADD COLUMN agent TEXT NOT NULL DEFAULT ''`]], ['auth-9', ['say4', 'say6'].map(k => `ALTER TABLE sessions ADD COLUMN ${k} TEXT NOT NULL DEFAULT ''`)], ['auth-10', [`UPDATE users SET avatar='' WHERE avatar LIKE 'data:%' AND avatar NOT LIKE 'data:image/jpeg;%'`]]];
 
-// 头像只收四种：空的（自动）、g:图案的种子、t:颜色:一两个字、缩小过的小图。图片看开头几个字节对不对，不收 SVG
-const AV = { jpeg: [255, 216, 255], png: [137, 80, 78, 71], webp: [82, 73, 70, 70] }, AV_COLOR = ['gray', 'red', 'orangered', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple'];
+// 头像只收四种：空的（自动）、g:图案的种子、t:颜色:一两个字、缩小过的小图。小图只收 JPEG，宽高从文件里读，不信页面说的
+const AV_MAX = 512, AV_COLOR = ['gray', 'red', 'orangered', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple'];
+function jpegSize(b) {
+  let p = 2, size = null; if (b[0] !== 255 || b[1] !== 216) return null;
+  while (p + 9 < b.length) {
+    if (b[p] !== 255) return null; const m = b[p + 1]; if (m === 255) { p++; continue; } if (m === 0xda) return size;
+    const n = (b[p + 2] << 8) | b[p + 3]; if (n < 2 || (m >= 0xd0 && m <= 0xd9) || m < 2) return null;
+    if (m >= 0xc0 && m <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(m)) { if (size) return null; size = [(b[p + 5] << 8) | b[p + 6], (b[p + 7] << 8) | b[p + 8]]; }
+    p += 2 + n;
+  } return null;
+}
 function avatarOf(v) {
   if (v === '') return v; const bad = () => new Bad('这个头像用不了，请换一个'); if (typeof v !== 'string' || v.length > 16000) throw bad();
   if (/^g:[a-z0-9]{1,12}$/.test(v)) return v;
   const t = /^t:([a-z]+):(.+)$/u.exec(v); if (t) { if (!AV_COLOR.includes(t[1]) || [...t[2]].length > 2 || text(t[2], '文字', 8) !== t[2]) throw bad(); return v; }
-  const m = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(v); if (!m) throw bad(); let b; try { b = Uint8Array.fromBase64(m[2]); } catch { throw bad(); }
-  if (!AV[m[1]].every((x, i) => b[i] === x) || (m[1] === 'webp' && String.fromCharCode(...b.slice(8, 12)) !== 'WEBP')) throw bad(); return v;
+  const m = /^data:image\/jpeg;base64,([A-Za-z0-9+/]+={0,2})$/.exec(v); if (!m) throw bad(); let b; try { b = Uint8Array.fromBase64(m[1]); } catch { throw bad(); }
+  const s = jpegSize(b); if (!s || s.some(x => x < 1 || x > AV_MAX)) throw bad(); return v;
 }
 
 // 退出所有设备，常用设备的记号和通行密钥也收回
@@ -182,10 +191,14 @@ async function spend(d, r) {
   const now = Date.now(); try { await d.batch([d.q('DELETE FROM used_tests WHERE exp<?', now), d.q('INSERT INTO used_tests(hash,exp) VALUES(?,?)', await sha(r.used), Math.ceil(r.exp))]); }
   catch (e) { if (isErr(e, 'UNIQUE')) throw new Bad('这次已经用过了，请再试一次', 409); throw e; }
 }
-// 核对交来的通行密钥，返回它的主人。签名不对、不认识，说法都一样
+// 核对交来的通行密钥，返回它的主人。编号不对、没登记过的直接拒绝，不写数据库；登记过的才按那一把算次数
 async function byKey({ keys, d, url, b }, who) {
-  const no = () => new Bad('这把通行密钥没有登记过，或者已经删掉了。请用密码登录', 401), id = b64u(bytes(b.id, 1023, 16));
+  const no = () => new Bad('这把通行密钥没有登记过，或者已经删掉了。请用密码登录', 401); let id; try { id = b64u(bytes(b.id, 1023, 16)); } catch { throw no(); }
   const k = await d.one('SELECT id, user, alg, pub, count FROM passkeys WHERE id=? AND host=?', id, url.hostname); if (!k) throw no();
+  const lock = 'k|' + k.id, [n] = await limit(d, [[lock, 30]], who); let ok = false;
+  try { const u = await signer({ keys, d, url, b }, who, k, no); ok = true; return u; } catch (e) { if (n === 1 && e instanceof Bad && e.code === 400) await audit(d, who, '登录失败', '通行密钥没有核对上').run(); throw e; } finally { if (ok) await clear(d, [lock]); }
+}
+async function signer({ keys, d, url, b }, who, k, no) {
   const u = await d.one('SELECT * FROM users WHERE id=? AND off=0', k.user); if (!u || (b.user && b.user !== await handle(keys, u.id))) throw no();
   const r = await verify(keys.pk, 'get', url, b, k); await spend(d, r);
   // 次数往回走，说明这把钥匙可能被复制过。同步到云端的钥匙一直是 0，不查
@@ -220,7 +233,7 @@ export const routes = {
     }
     await withCode(JSON.parse(raw), b.recovery);
     const u = await d.one("SELECT id, name FROM users WHERE norm=? AND role='admin' AND off=0", norm(b.name).slice(0, 60)); if (!u) throw new Bad('没有这个管理员账号，或者已经停用', 404, { field: 'name' });
-    await d.batch([d.q('UPDATE users SET pass=?, salt=?, iter=?, otp=NULL, otp_new=NULL, must=0 WHERE id=?', ...await newPass(keys, u.name, b.pass), u.id), ...kick(d, u.id), ...await remember(c, u.id, cookieOf(req, DEVICE)), ...await calm(d, u.id), d.q("DELETE FROM meta WHERE k='recovery_ok'"), alarm(d, 'recover', u.id, u.name), audit(d, { ...by, name: u.name }, '用恢复码重设密码')]); return {};
+    await d.batch([d.q('UPDATE users SET pass=?, salt=?, iter=?, otp=NULL, otp_new=NULL, must=0 WHERE id=?', ...await newPass(keys, u.name, b.pass), u.id), ...kick(d, u.id), ...await remember(c, u.id, cookieOf(req, DEVICE)), ...await calm(d, u.id), d.q("DELETE FROM meta WHERE k='recovery_ok'"), d.q('DELETE FROM blocks'), alarm(d, 'recover', u.id, u.name), audit(d, { ...by, name: u.name }, '用恢复码重设密码')]); return {};
   }],
   'POST /api/recovery/new': ['admin', async c => {
     const { env, d, raw } = c, v = await recode(env, raw);
@@ -253,9 +266,7 @@ export const routes = {
   'POST /api/passkey/start': [null, async ({ keys, url }) => ({ challenge: await challenge(keys.pk, 'get'), host: url.hostname })],
   'POST /api/passkey/login': [null, async c => {
     await notBlocked(c);
-    const { d, b, by, req, ip } = c, door = b.as === 'admin' ? 'admin' : 'staff', mark = cookieOf(req, DEVICE), lock = 'k|' + network(ip), who = { ...by, name: '' };
-    const [n] = await limit(d, [[lock, 30]], who); let u; try { u = await byKey(c, who); } catch (e) { if (n === 1 && e instanceof Bad && e.code === 400) await audit(d, who, '登录失败', '通行密钥没有核对上').run(); throw e; }
-    who.name = u.name; await clear(d, [lock]);
+    const { d, b, by, req } = c, door = b.as === 'admin' ? 'admin' : 'staff', mark = cookieOf(req, DEVICE), who = { ...by, name: '' }, u = await byKey(c, who); who.name = u.name;
     if ((u.role === 'admin') !== (door === 'admin')) { await audit(d, who, '登录失败', '通行密钥正确，但走错入口').run(); throw new Bad(door === 'admin' ? '这不是管理员账号，请从员工入口登录' : '管理员请从管理员入口登录', 403); }
     if (b.name != null && norm(b.name) !== u.norm) throw new Bad(`这是${u.name}的通行密钥，请用自己的`, 403); // 登录过期后就地重新登录，不能换成别人
     await enter(c, u, who, await deviceOf(d, mark, u.id), mark, '通行密钥'); return {};
@@ -272,7 +283,7 @@ export const routes = {
   }, { sure: true }],
   'POST /api/passkey/add': ['stock', async c => {
     const { keys, d, b, me, url } = c, name = text(b.name, '名字', 30, true, 'name'), k = await enroll(keys.pk, 'new|' + me.id, url, b); await spend(d, k);
-    try { await d.batch([d.guard('(SELECT count(*) FROM passkeys WHERE user=? AND host=?)<?', me.id, url.hostname, MAX_KEYS), d.q('INSERT INTO passkeys(id,user,host,alg,pub,count,name,made) VALUES(?,?,?,?,?,?,?,?)', k.id, me.id, url.hostname, k.alg, k.pub, k.count, name, Date.now()), audit(d, c.by, '加通行密钥', name)]); }
+    try { await d.batch([d.guard('(SELECT count(*) FROM passkeys WHERE user=? AND host=?)<?', me.id, url.hostname, MAX_KEYS), d.q('INSERT INTO passkeys(id,user,host,alg,pub,count,name,made) VALUES(?,?,?,?,?,?,?,?)', k.id, me.id, url.hostname, k.alg, k.pub, k.count, name, Date.now()), audit(d, c.by, '加通行密钥', name), alarm(d, 'key:' + k.id.slice(0, 16), me.id, me.name, name)]); }
     catch (e) { if (isErr(e, 'UNIQUE')) throw new Bad('这把通行密钥已经登记过了', 409); if (isErr(e, 'guard_ok')) throw new Bad(`最多 ${MAX_KEYS} 把，请先删掉不用的`, 409); throw e; } return {};
   }, { sure: true }],
   'POST /api/passkey/del': ['', async ({ d, b, me, by }) => {
@@ -285,9 +296,10 @@ export const routes = {
   // 做要紧的事以前确认是本人，10 分钟内有效。刚登录的不用再确认
   'POST /api/confirm': ['', async c => { await checkMine(c, c.b.pass, 'pass', myOtp(c.b)); await c.d.run('UPDATE sessions SET sure=? WHERE hash=?', Date.now(), await sha(tokenOf(c.req))); return {}; }],
   'POST /api/logout': ['', async ({ req, d, headers }) => { await d.run('DELETE FROM sessions WHERE hash=?', await sha(tokenOf(req))); headers.append('Set-Cookie', setCookie('', 0)); return {}; }],
+  // keep：留下哪几把通行密钥。没说要留的一起删，免得别人加的还能登录
   'POST /api/password': ['', async c => {
     const { keys, d, b, me } = c; await checkMine(c, b.old, 'old'); const h = await newPass(keys, me.name, b.pass);
-    await d.batch([d.q('UPDATE users SET pass=?, salt=?, iter=?, must=0 WHERE id=?', ...h, me.id), d.q('DELETE FROM sessions WHERE user=?', me.id), ...await calm(d, me.id), audit(d, c.by, '改密码')]);
+    await d.batch([d.q('UPDATE users SET pass=?, salt=?, iter=?, must=0 WHERE id=?', ...h, me.id), d.q('DELETE FROM sessions WHERE user=?', me.id), d.q('DELETE FROM passkeys WHERE user=? AND id NOT IN (SELECT value FROM json_each(?))', me.id, JSON.stringify(Array.isArray(b.keep) ? b.keep.slice(0, 50).map(String) : [])), ...await calm(d, me.id), audit(d, c.by, '改密码')]);
     await begin(c, me); return {};
   }],
   'POST /api/otp/new': ['', async c => {
@@ -332,11 +344,12 @@ const ALERT = {
   door: n => ['warning', `${n}的密码在没用过的设备上填对了，但走错了入口`, '如果不是本人，请马上改密码。'],
   recover: n => ['danger', `有人用恢复码重设了${n}的密码`, '不是您的话，请马上改密码，并重新生成恢复码。'],
   rewrap: () => ['danger', '有人用恢复码换了主密钥', '不是您安排的话，请马上查一下 Cloudflare 账号。'],
+  key: (n, name) => ['warning', `${n}的账号加了一把通行密钥`, `名字是“${name}”，用它登录不用填密码。如果不是本人加的，请马上到“我的账号”里删掉它，再改密码。`],
   company: (n, by) => ['warning', '公司资料被改过', `${by}改的。请核对合同上印的开户行和账号。`],
 };
 export async function notices(d, me) {
-  const admin = has(me, 'admin'), rows = await d.all(`SELECT * FROM alerts WHERE ts>? AND kind IN (SELECT value FROM json_each(?)) ${admin ? '' : "AND kind IN ('code','door') AND user=?"} ORDER BY ts DESC LIMIT 30`, Date.now() - 7 * DAY, JSON.stringify(Object.keys(ALERT)), ...(admin ? [] : [me.id]));
-  const out = rows.map(r => { const [level, title, text] = ALERT[r.kind](r.name, r.note); return { id: `alert:${r.kind}:${r.user}:${r.day}`, level, title, text: `${r.day.slice(5).replace('-', ' 月 ')} 日。${text}`, hash: admin ? '#audit' : '#me' }; });
+  const admin = has(me, 'admin'), rows = await d.all(`SELECT * FROM alerts WHERE ts>? AND (kind LIKE 'key:%' OR kind IN (SELECT value FROM json_each(?))) ${admin ? '' : "AND (kind LIKE 'key:%' OR kind IN ('code','door')) AND user=?"} ORDER BY ts DESC LIMIT 30`, Date.now() - 7 * DAY, JSON.stringify(Object.keys(ALERT)), ...(admin ? [] : [me.id]));
+  const out = rows.map(r => { const [level, title, text] = ALERT[r.kind.split(':')[0]](r.name, r.note); return { id: `alert:${r.kind}:${r.user}:${r.day}`, level, title, text: `${r.day.slice(5).replace('-', ' 月 ')} 日。${text}`, hash: admin ? '#audit' : '#me' }; });
   if (admin && !await d.one("SELECT 1 x FROM meta WHERE k='recovery_ok'")) out.unshift({ id: 'recovery', level: 'danger', title: '请换一个新的恢复码', text: '现在的恢复码没有确认抄好，或者已经用过了。请到“我的账号”里重新生成一个，抄下来收好。', hash: '#me' });
   return out;
 }

@@ -83,7 +83,7 @@ export const backupRoutes = tables => ({
   'GET /api/backups/part': ['admin', async ({ d, env, url, by }) => {
     const at = intId(url.searchParams.get('at')), n = Number(url.searchParams.get('n')), kv = store(env), { metadata: x } = await kv.getWithMetadata('done/' + at);
     if (!x || !Number.isInteger(n) || n < 0 || n >= x.parts) throw new Bad('这份备份已经过期删掉了', 404); const part = await kv.get(partKey(at, n)); if (part == null) throw new Bad('这份备份少了一段，请换一份', 404);
-    if (!n) await audit(d, by, '下载云端备份', new Date(at + 8 * 3600e3).toISOString().slice(0, 16).replace('T', ' ')).run(); if (n === x.parts - 1) await note(d, 'backup_at', at).run(); return { part, parts: x.parts };
+    if (!n) await audit(d, by, '下载云端备份', new Date(at + 8 * 3600e3).toISOString().slice(0, 16).replace('T', ' ')).run(); if (n === x.parts - 1) await d.run("INSERT INTO meta(k,v) VALUES('backup_at',?) ON CONFLICT(k) DO UPDATE SET v=max(CAST(v AS INTEGER),CAST(excluded.v AS INTEGER))", String(at)); return { part, parts: x.parts };
   }, { sure: true }],
   'POST /api/restore': ['admin', async ({ d, b, by, env, raw }) => {
     const { parts, next } = await read(b.backup, env, raw, b.recovery), used = 'SELECT 1 x WHERE ' + tables.map(t => `EXISTS(SELECT 1 FROM ${t})`).join(' OR ');
