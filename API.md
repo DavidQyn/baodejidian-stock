@@ -20,6 +20,12 @@
 - `POST /api/password {old:钥匙, pass:新钥匙}`：其他设备退出。
 - `GET /api/me` → `{id, name, role, otp, must, last:{ts, at}|null}`：`must` 要换初始密码，`last` 上次登录。
 - `POST /api/confirm {pass:钥匙, code?}`：确认是本人，10 分钟内有效；开了动态码要带 `code`。刚登录的不用。
+- 通行密钥（WebAuthn，只在登记时的那个网址能用，必须用指纹、人脸或 PIN 确认过）。二进制都用 base64url：
+  - `POST /api/passkey/start {}` → `{challenge, host}`：拿一道考题，5 分钟内有效，只能用一次。不用登录。
+  - `POST /api/passkey/login {id, client, auth, sig, user?, as, name?}`：登录，不再问动态码。带 `name` 时必须是这个人。
+  - `POST /api/passkey/confirm {id, client, auth, sig, user?}`：代替 `/api/confirm`。
+  - `GET /api/passkeys` → `{host, keys:[{id,name,host,made,used}]}`；下面三个要先确认本人：`POST /api/passkey/new {}` → `{challenge, host, user, have:[]}`；`POST /api/passkey/add {name, id, client, auth, pub（SPKI）, alg:-7|-257}`；`POST /api/passkey/del {id}`。
+  - 停用账号、管理员重设密码或动态码、用恢复码重设后，这个人的通行密钥全部作废。
 - `POST /api/otp/new {pass:钥匙, code?}` → `{secret, uri}`（Base32 和 otpauth:// 地址，供动态码 App 扫码）；`POST /api/otp/on {code}` 确认后生效；`POST /api/otp/off {pass:钥匙, code}`，管理员不能关。已经开着时，这两个都要带现在的动态码 `code`。
 
 ## 数据

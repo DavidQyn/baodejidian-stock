@@ -66,9 +66,10 @@ function newVersion(v) {
 function askSure() {
   return new Promise((done, stop) => {
     const no = Object.assign(new Error('没有确认，所以没有做'), { status: 403 });
-    formModal('请确认是您本人', `<p>这件事比较要紧，先填一次密码。</p>${NOW_PASS('密码')}${D.me.otp ? field(...CODE_FIELD) : ''}`, '确认', async (v, f, L) => {
+    const L0 = formModal('请确认是您本人', `<p>这件事比较要紧，先填一次密码。</p>${keyButton('用通行密钥确认')}${NOW_PASS('密码')}${D.me.otp ? field(...CODE_FIELD) : ''}`, '确认', async (v, f, L) => {
       await call('/api/confirm', { pass: await own(v.old), ...(D.me.otp ? { code: num(v.code) } : {}) }, true).catch(e => { throw Object.assign(e, { field: e.field === 'pass' ? 'old' : e.field }); }); L.onclose = done; close(L);
     }, { check: D.me.otp ? checkCode('code') : null, onclose: () => stop(no) });
+    L0.passkey = async () => { await call('/api/passkey/confirm', await signKey(), true); L0.onclose = done; close(L0); };
   });
 }
 async function download(url, fallback) {
@@ -171,7 +172,7 @@ function authPage(mode, hold) {
     unlock: () => `<div class="pf-v6-c-form__group"><p>如果 PEPPER 是不小心改的，在 Cloudflare 上改回原来的就好，不用填下面这个。原来的找不到了，再用恢复码。</p></div>` + RECOVERY_FIELD('填对后，数据会改用现在的 PEPPER，账号和密码都不变。'),
   }[mode]();
   const band = { login: admin ? ['不是管理员？<a href="/">去员工登录</a>', btn('忘了密码，用恢复码', 'auth-recover', { kind: 'link inline' })] : ['您是管理员？<a href="/admin">去管理员登录</a>'], recover: [btn('回到登录', 'auth-back', { kind: 'link inline' })] }[mode];
-  loginShell(title, desc, `<form class="pf-v6-c-form" novalidate data-auth="${mode}"><div class="pf-v6-c-form__helper-text" data-err aria-live="polite" hidden></div>${body}<div class="pf-v6-c-form__group pf-m-action">${btn({ setup: '建好账号', code: '抄好了，进入', recover: '重设密码', unlock: '用恢复码接上', newpass: '换好了，进入', ask: '下一步', scan: '确认开启' }[mode] || '登录', '', { kind: 'primary block', submit: 1 })}</div>${mode === 'otp' ? `<div class="pf-v6-c-form__group">${btn('换个账号', 'auth-back', { kind: 'link block' })}</div>` : ['newpass', 'ask', 'scan'].includes(mode) ? `<div class="pf-v6-c-form__group">${btn('退出登录', 'logout', { kind: 'link block' })}</div>` : ''}</form>`, band,
+  loginShell(title, desc, `<form class="pf-v6-c-form" novalidate data-auth="${mode}"><div class="pf-v6-c-form__helper-text" data-err aria-live="polite" hidden></div>${body}<div class="pf-v6-c-form__group pf-m-action">${btn({ setup: '建好账号', code: '抄好了，进入', recover: '重设密码', unlock: '用恢复码接上', newpass: '换好了，进入', ask: '下一步', scan: '确认开启' }[mode] || '登录', '', { kind: 'primary block', submit: 1 })}</div>${mode === 'login' && HAS_KEY ? `<div class="pf-v6-c-form__group">${btn('用通行密钥登录', 'passkey-login', { kind: 'secondary block' })}</div>` : ''}${mode === 'otp' ? `<div class="pf-v6-c-form__group">${btn('换个账号', 'auth-back', { kind: 'link block' })}</div>` : ['newpass', 'ask', 'scan'].includes(mode) ? `<div class="pf-v6-c-form__group">${btn('退出登录', 'logout', { kind: 'link block' })}</div>` : ''}</form>`, band,
     { setup: '密码只在您的浏览器里加密，不会原样发给服务器。请记牢，别人看不到。', code: '主密钥丢了、换系统恢复备份、管理员忘了密码，都要用它。不要拍照发给别人。', login: '查库存、记出入库、跟订单，都在这里。忘了密码，请找管理员重设。' }[mode] || '');
   authPage.hold = hold;
   ($('[autofocus]') || $('form input:not([readonly])'))?.focus();
@@ -213,11 +214,12 @@ function sessionGone() {
   if (layers.some(l => l.relogin)) return;
   if (!layers.length && !countDirty()) { D = null; start(); return; }
   const me = D.me;
-  const L = formModal('请重新登录', `<p>登录过期了。填的内容还在，登录后接着做。</p>${field('name', '用户名', { value: me.name, attrs: 'readonly autocomplete="username"' })}${field('pass', '密码', { need: 1, type: 'password', attrs: 'autocomplete="current-password" autofocus' })}${me.otp ? field(...OTP_FIELD) : ''}`, '登录', async v => {
+  const L = formModal('请重新登录', `<p>登录过期了。填的内容还在，登录后接着做。</p>${keyButton('用通行密钥登录')}${field('name', '用户名', { value: me.name, attrs: 'readonly autocomplete="username"' })}${field('pass', '密码', { need: 1, type: 'password', attrs: 'autocomplete="current-password" autofocus' })}${me.otp ? field(...OTP_FIELD) : ''}`, '登录', async v => {
     try { await call('/api/login', { name: me.name, pass: await deriveKey(me.name, v.pass), as: me.role === 'admin' ? 'admin' : 'staff', ...(v.otp ? { otp: num(v.otp) } : {}) }, true); }
     catch (e) { if (e.otp && !me.otp) { me.otp = true; close(L); sessionGone(); return; } throw e.otp ? Object.assign(e, { field: 'otp' }) : e; }
     close(L); toast('success', '登录好了，请接着做'); if (!layers.length) await load();
   }, { relogin: true, check: me.otp ? checkCode('otp') : null });
+  L.passkey = async () => { await call('/api/passkey/login', { ...await signKey(), name: me.name, as: me.role === 'admin' ? 'admin' : 'staff' }, true); close(L); toast('success', '登录好了，请接着做'); if (!layers.length) await load(); };
 }
 async function logout() {
   await call('/api/logout', {}); D = mine = null; $$('#toasts > :not(#new-version)').forEach(x => x.remove()); C.vals = {}; C.err = {}; M.rows = users = audit = pickedBackup = null; ON_LOGOUT.forEach(f => f()); location.hash = ''; start();
@@ -355,10 +357,11 @@ const VIEW = {
   },
   me() {
     const on = D.me.otp;
-    if (!mine) queueMicrotask(loadMine);
+    if (!mine) queueMicrotask(loadMine); if (!passkeys) queueMicrotask(loadKeys);
     return head(`${esc(D.me.name)}，${ROLES[D.me.role]}${mine?.last ? `。上次登录：${stamp(mine.last.ts)}，${esc(mine.last.at)}。不是您的话，请马上改密码` : ''}`, '') + (D.me.role === 'sales' && !on ? section(alertBox('warning', '建议开启动态码', '您能看到客户和价格。开了动态码，别人就算知道密码也登录不了。')) : '') + section(grid([
       card('密码', '<p>改密码后，其他手机和电脑上会自动退出。</p>', btn('改密码', 'pass')),
       card('动态码', stack(on ? status('已开启', 'success') : label('没有开启'), '开启后，登录时除了密码，还要填手机上显示的 6 位数字。'), on ? btn('换手机', 'otp-on') + (D.me.role === 'admin' ? '' : ' ' + btn('关闭动态码', 'otp-off', { kind: 'link' })) : btn('开启动态码', 'otp-on')),
+      keyCard(),
       ...(D.me.role === 'admin' ? [card('恢复码', '<p>主密钥丢了、换系统恢复备份、管理员忘了密码时用。原来的找不到了，就重新生成一个，旧的会作废。</p>', btn('重新生成', 'recovery-new'))] : []),
     ]));
   },

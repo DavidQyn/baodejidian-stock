@@ -35,7 +35,7 @@ const wrap = async (secret, kind, id, root) => (await lock(await aesKey(enc.enco
 const unwrap = async (secret, kind, id, text) => unlock(await aesKey(enc.encode(secret), WRAP[kind]), `vault|${kind}|${id}`, Uint8Array.fromBase64(text));
 const pack = async (env, id, root, code) => JSON.stringify({ id, main: await wrap(env.PEPPER, 'main', id, root), spare: await wrap(cleanCode(code), 'spare', id, root) });
 async function keysOf(id, root) {
-  const a = root.slice(0, 32), b = root.slice(32), [login, salt, otp, field] = await Promise.all([macKey(a, 'login-v1'), macKey(a, 'salt-v1'), aesKey(a, 'otp-v1'), aesKey(b, 'field-v1')]); return { id, login, salt, otp, field };
+  const a = root.slice(0, 32), b = root.slice(32), [login, pk, salt, otp, field] = await Promise.all([macKey(a, 'login-v1'), macKey(a, 'passkey-v1'), macKey(a, 'salt-v1'), aesKey(a, 'otp-v1'), aesKey(b, 'field-v1')]); return { id, login, pk, salt, otp, field };
 }
 export async function makeVault(env) { const code = newCode(); return { code, raw: await pack(env, rand(4).toHex(), rand(64), code) }; }
 // 平常打开：同一把就用记着的，不重复算。PEPPER 不对返回 null

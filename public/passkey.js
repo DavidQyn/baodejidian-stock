@@ -1,0 +1,50 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// 通行密钥：用指纹、人脸或 PIN 登录。钥匙存在手机、电脑或密码管理器里，网站只有能核对签名的那一半
+'use strict';
+const HAS_KEY = !!(globalThis.PublicKeyCredential && navigator.credentials);
+let passkeys = null;
+ON_LOGOUT.push(() => { passkeys = null; });
+const loadKeys = fetchInto('/api/passkeys', r => { passkeys = r.keys ? r : { host: '', keys: [] }; }, 'me');
+const unb64 = s => Uint8Array.from(atob(s.replaceAll('-', '+').replaceAll('_', '/')), c => c.charCodeAt(0));
+// 弹窗里的那个按钮。这个网址没登记过通行密钥的，不显示
+const keyButton = text => (HAS_KEY && D.me.passkey ? `<div class="pf-v6-c-form__group">${btn(text, 'passkey-modal', { kind: 'secondary block' })}</div>` : '');
+
+// 浏览器的报错是英文，换成能看懂的
+async function ask(fn) {
+  try { return await fn(); } catch (e) {
+    throw new Error({ NotAllowedError: '没有完成。可能是取消了，也可能是这里没有这个网站的通行密钥', AbortError: '没有完成，请再试一次', InvalidStateError: '这台设备已经加过通行密钥了', NotSupportedError: '这台设备不支持，请换手机试试', ConstraintError: '这台设备没有设指纹、人脸或 PIN，请先设好' }[e.name] || '这台设备没有回应，请再试一次');
+  }
+}
+// 让设备签一道考题，返回要交给后台的内容
+async function signKey() {
+  const t = await call('/api/passkey/start', {}, true), k = await ask(() => navigator.credentials.get({ publicKey: { challenge: unb64(t.challenge), rpId: t.host, userVerification: 'required', timeout: 120000 } })), r = k.response;
+  return { id: b64url(k.rawId), client: b64url(r.clientDataJSON), auth: b64url(r.authenticatorData), sig: b64url(r.signature), ...(r.userHandle?.byteLength ? { user: b64url(r.userHandle) } : {}) };
+}
+async function keyLogin(b) {
+  if (authBusy) return; authBusy = true; $('form[data-auth] [data-err]').hidden = true; busy(b, true, '请按设备上的提示做');
+  try {
+    await call('/api/passkey/login', { ...await signKey(), as: isAdminDoor() ? 'admin' : 'staff' });
+    authPage.hold = null; try { await load(); } catch (e) { if (!e.need) throw e; await step(e.need); }
+  } catch (e) { if (b.isConnected) authError(e.message); } finally { authBusy = false; if (b.isConnected) busy(b, false); }
+}
+const deviceName = () => { const u = navigator.userAgent; return /iPhone/.test(u) ? 'iPhone' : /iPad/.test(u) ? 'iPad' : /Android/.test(u) ? '安卓手机' : /Windows/.test(u) ? 'Windows 电脑' : /Mac/.test(u) ? 'Mac' : '通行密钥'; };
+function keyAdd() {
+  formModal('加通行密钥', `<p>点“下一步”后，按设备上的提示用指纹、人脸或 PIN 确认。公用的电脑上不要加。</p>${field('name', '名字', { need: 1, value: deviceName(), help: '方便以后认出是哪一台。', attrs: 'maxlength="30" autocomplete="off"' })}`, '下一步', async (v, f, L) => {
+    const t = await call('/api/passkey/new', {}), k = await ask(() => navigator.credentials.create({ publicKey: {
+      challenge: unb64(t.challenge), rp: { id: t.host, name: '宝德机电 库存管理' }, user: { id: unb64(t.user), name: D.me.name, displayName: D.me.name },
+      pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }], excludeCredentials: t.have.map(id => ({ type: 'public-key', id: unb64(id) })),
+      authenticatorSelection: { residentKey: 'required', requireResidentKey: true, userVerification: 'required' }, attestation: 'none', timeout: 120000,
+    } })), r = k.response;
+    await call('/api/passkey/add', { name: v.name.trim(), id: b64url(k.rawId), client: b64url(r.clientDataJSON), auth: b64url(r.getAuthenticatorData()), pub: b64url(r.getPublicKey()), alg: r.getPublicKeyAlgorithm() });
+    passkeys = null; DONE(L, '加好了，下次可以用它登录'); await load();
+  });
+}
+// “我的账号”里的卡片
+function keyCard() {
+  const rows = passkeys?.keys.map(k => `<li><strong>${esc(k.name)}</strong> ${btn('删除', 'passkey-del', { kind: 'link inline danger', data: { id: k.id } })}${small(`${k.host === passkeys.host ? '' : `只能在 ${esc(k.host)} 用。`}${stamp(k.made)} 加的${k.used ? `，上次用是 ${stamp(k.used)}` : '，还没用过'}`)}</li>`).join('');
+  return card('通行密钥', stack('用指纹、人脸或 PIN 登录，不用填密码和动态码。密码照样能用。', rows ? `<ul class="pf-v6-c-list pf-m-plain" role="list">${rows}</ul>` : passkeys ? label('还没有加') : spinner('md')), HAS_KEY ? btn('加一把', 'passkey-add') : small('这个浏览器不支持通行密钥。'));
+}
+Object.assign(ACT, {
+  'passkey-login': keyLogin, 'passkey-add': keyAdd, 'passkey-modal': () => { const L = top1(); return run(L, L.passkey); },
+  'passkey-del'(b) { const k = passkeys.keys.find(x => x.id === b.dataset.id); confirmBox(`删除“${esc(k.name)}”？`, '删掉后，就不能用它登录了。手机或电脑里存的那一份，要到设备的设置里另外删。', '删除', async () => { await call('/api/passkey/del', { id: k.id }); passkeys = null; await load(); toast('success', '已删除'); }, 'danger'); },
+});
