@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: AGPL-3.0-only
 // 订单进度：列表、右边的抽屉、整页详情、新建和修改。接口见 docs/orders.md
 'use strict';
 

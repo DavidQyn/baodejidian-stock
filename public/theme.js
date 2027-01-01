@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: AGPL-3.0-only
 // 主题、深浅色、对比度三样，都是 PatternFly 自带的。选过就记住，放在 head 里先跑，避免打开时闪一下
 'use strict';
 (() => {

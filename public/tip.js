@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: AGPL-3.0-only
 // 说明（PatternFly Tooltip）：鼠标停一下、键盘走到、手机上点问号，就显示
 // 两种来源：只有图标的按钮，用它给读屏软件的名字；写了 data-tip 的，用 data-tip
 'use strict';

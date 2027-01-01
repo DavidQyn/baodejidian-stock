@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: AGPL-3.0-only
 // 后台入口：/api/ 开头的走这里，其他是 public/ 里的页面
 import { Bad, db, has, isErr } from './lib.js';
 import * as auth from './auth.js';

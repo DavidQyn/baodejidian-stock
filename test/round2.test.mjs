@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: AGPL-3.0-only
 // 提醒、动态码次数、总览大金额、搜索范围：npm test
 import test from 'node:test';
 import assert from 'node:assert/strict';

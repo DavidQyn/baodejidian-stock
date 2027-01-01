@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: AGPL-3.0-only
 // 内部报价、单价、订单预留的材料。报价里有成本和利润，整份加密存，只给能看价格的人
 import '../public/quote-calc.js';
 import { Bad, HELD, NO, audit, cents, day, has, intId, isErr, keyOf, list, milli, noPrefix, text, today } from './lib.js';

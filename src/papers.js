@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: AGPL-3.0-only
 // 合同和送货单。开出去以后内容不能改，只能作废。送货单会同时改订单的已送数量，也可以同时开出库单
 import { Bad, alarm, NO, audit, cents, day, has, intId, isErr, keyOf, like, list, milli, noPrefix, text, today } from './lib.js';
 import { open, seal } from './vault.js';

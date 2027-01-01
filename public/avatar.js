@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: AGPL-3.0-only
 // 头像：默认按名字自动生成方块图案（左右对称，同一个名字永远是同一个），也可以换图案、换文字、换照片
 // 存的格式：空的是自动；g:种子 是换过的图案；t:颜色:文字；或者一张小图（data:image/...）
 'use strict';

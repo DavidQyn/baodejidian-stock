@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: AGPL-3.0-only
 // 报价算法：材料费加各道工序的加工费。页面和后台用同一份，所以页面上看到的数和存进去的一定一样
 'use strict';
 (() => {

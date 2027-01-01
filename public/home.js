@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: AGPL-3.0-only
 // 总览。版式照 PatternFly 官方 Dashboard 示例：最上面一张大卡片，下面三栏
 'use strict';
 const HOME = { data: null, at: null, err: '', days: 14, open: true, table: false };

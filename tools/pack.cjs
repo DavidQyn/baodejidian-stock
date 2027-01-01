@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: AGPL-3.0-only
 // 从 PatternFly 里只取页面用到的样式，生成 public/patternfly.css。先 npm install，再 node tools/pack.cjs
 'use strict';
 const fs = require('node:fs'), path = require('node:path');

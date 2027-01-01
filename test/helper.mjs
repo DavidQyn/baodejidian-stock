@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: AGPL-3.0-only
 // 测试共用：起一个本地的 Workers + D1，每个测试文件各用各的空数据库
 import { after } from 'node:test';
 import assert from 'node:assert/strict';

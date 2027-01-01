@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: AGPL-3.0-only
 // 界面零件：HTML 结构照 PatternFly 6.7.0 官方示例写，图标路径也取自官方示例（MIT）。
 // 约定：凡是名字叫 text、title 的参数会自动转义；叫 html、body 的要自己先用 esc() 处理。
 'use strict';

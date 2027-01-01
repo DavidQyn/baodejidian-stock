@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: GPL-2.0-only
+/* SPDX-License-Identifier: AGPL-3.0-only
    动画：时长和快慢用 PatternFly 的动画变量。只动透明度和位置，这两样由显卡画，手机上不卡
    出现时先快后慢，离开更短。离开的那一份由 ui.js 的 leave() 加上 out，播完再删 */
 :root { --in: var(--pf-t--global--motion--duration--lg) var(--pf-t--global--motion--timing-function--decelerate); --out: var(--pf-t--global--motion--duration--md) var(--pf-t--global--motion--timing-function--accelerate); }

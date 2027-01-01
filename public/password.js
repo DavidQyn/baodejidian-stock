@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: AGPL-3.0-only
 // 新密码的规矩。提示、提交前检查、自动生成都用 passRules 这一处。后台收不到原始密码，只能在这里查
 'use strict';
 const PASS_COMMON = ['password', 'passw0rd', 'p@ssw0rd', 'iloveyou', 'welcome', 'sunshine', 'princess', 'football', 'baseball', 'superman', 'letmein', 'administrator', 'admin', 'login', 'master', 'dragon', 'monkey', 'woaini', 'woaiwojia', 'nihao', 'mima', 'zhongguo', 'changeme', 'abc', '5201314', '1314520', '147258', '159357', '1q2w3e', 'q1w2e3', '1qaz2wsx', 'qazwsx'];

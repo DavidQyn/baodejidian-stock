@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: AGPL-3.0-only
 // 账号、登录、动态码、安全记录
 import { Bad, CAPS, alarm, audit, has, intId, isErr, like, text } from './lib.js';
 import { b64u, bytes, challenge, enroll, verify } from './webauthn.js';

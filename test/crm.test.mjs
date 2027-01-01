@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: AGPL-3.0-only
 // 客户、询价、图纸：node --test test/crm.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';

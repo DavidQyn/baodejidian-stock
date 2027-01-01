@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: GPL-2.0-only
+/* SPDX-License-Identifier: AGPL-3.0-only
    合同和送货单在纸上的样子。屏幕预览和打印用同一份，全用黑白，深色模式下也是白纸 */
 .paper { box-sizing: border-box; width: 100%; max-width: 210mm; margin-inline: auto; padding: 14mm; background: #fff; color: #000; border: 1px solid #8a8a8a; font-size: 10.5pt; line-height: 1.6; overflow-wrap: anywhere; color-scheme: light; }
 .paper h2 { font-size: 18pt; font-weight: 700; text-align: center; letter-spacing: .2em; margin-block: 0 5mm; }

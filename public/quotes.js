@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: AGPL-3.0-only
 // 报价：列表、详情、分步填写、转成订单，还有单价设置和订单的预留材料。算法在 quote-calc.js，接口见 docs/quotes.md
 'use strict';
 const QT = { rows: null, more: false, err: '', one: null, oneErr: '', tab: 'cost', set: null, setErr: '', holds: null, at: 0 };

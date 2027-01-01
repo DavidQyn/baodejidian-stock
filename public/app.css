@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: GPL-2.0-only
+/* SPDX-License-Identifier: AGPL-3.0-only
    只补 PatternFly 没有的部分，不改它的间距和尺寸。字体授权见 fonts/OFL.txt
    中文引号不用西文字体，所以范围里跳过 U+2018 到 U+201D */
 @font-face {

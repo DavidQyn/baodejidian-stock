@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: AGPL-3.0-only
 // 合同和送货单：列表、分步开单、预览和打印。打印的样子在 print.css
 'use strict';
 const PA = { tab: 'delivery', rows: null, one: null, set: null };

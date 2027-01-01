@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: AGPL-3.0-only
 // 客户、询价、图纸。联系方式、询价内容、跟进记录和图纸文件都加密后再存
 import { Bad, alarm, NO, audit, cents, day, has, intId, isErr, keyOf, like, noPrefix, text, today } from './lib.js';
 import { open, openBytes, seal, sealBytes } from './vault.js';
