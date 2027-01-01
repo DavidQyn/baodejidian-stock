@@ -82,7 +82,7 @@ ACT.about = () => {
     ['数据放在哪里', 'Cloudflare 的数据库（D1），不在您的电脑上。联系方式、合同和图纸在存进去以前已经加密。'],
     ['外部加载', '字体、样式和脚本都从本系统加载，没有装统计工具。登录后会向 icanhazip.com（Cloudflare 办的）查一次这台设备的网络地址，给管理员看在线设备用。'],
     ['保存在您的设备上', '登录用的 Cookie，和您选的主题、深浅色。'],
-    ['授权', `代码用 ${outLink(`${REPO}/blob/main/LICENSE`, 'AGPL-3.0')}。谁改了这套代码、放到网上给人用，就要把改过的源代码也给他们。宝德机电的名称和标志、David Qiu 的个人商标、文案、照片和数据不在内。`],
+    ['授权', `代码用 ${outLink(`${REPO}/blob/main/LICENSE`, 'AGPL-3.0')}。谁改了这套代码、放到网上给人用，就要把改过的源代码也给他们。宝德机电的名称和标志、文案、照片和数据不在内。David Qiu 的个人标志用 ${outLink('https://creativecommons.org/licenses/by-nc-nd/4.0/deed.zh-hans', 'CC BY-NC-ND 4.0')}，不能商用，也不能改。`],
     ['源代码', outLink(`${REPO}/tree/v${myVersion()}`, `DavidQyn/baodejidian-stock，版本 ${myVersion()}`)],
   ];
   openLayer(`<div class="pf-v6-c-modal-box pf-m-lg about" role="dialog" aria-modal="true" aria-labelledby="${id}"><div class="pf-v6-c-about-modal-box"><div class="pf-v6-c-about-modal-box__brand"><a class="engineered-link" href="https://github.com/DavidQyn" target="_blank" rel="noopener" aria-label="Engineered by David Qiu，在 GitHub 上看"><img class="pf-v6-c-about-modal-box__brand-image engineered" src="/engineered-light.svg" alt=""></a></div><div class="pf-v6-c-about-modal-box__close">${iconBtn('close', 'close', '关闭')}</div><div class="pf-v6-c-about-modal-box__header"><h1 class="pf-v6-c-title pf-m-4xl" id="${id}">宝德机电 库存管理系统</h1></div><div class="pf-v6-c-about-modal-box__content"><div class="pf-v6-c-about-modal-box__body">${describe(rows, 'pf-m-horizontal')}</div><p class="pf-v6-c-about-modal-box__strapline">宝德机电内部使用。来图代工，长期做新能源汽车电池包的金属外框架。</p></div></div></div>`);

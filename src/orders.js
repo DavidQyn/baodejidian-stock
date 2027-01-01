@@ -18,10 +18,37 @@ export const schema = [['orders-1', [
   `ALTER TABLE orders ADD COLUMN rev INTEGER NOT NULL DEFAULT 0`, `ALTER TABLE orders ADD COLUMN edit_key TEXT NOT NULL DEFAULT ''`,
   // 清掉示例物料时，订单里对应的物料一起解开，不然删不掉
   `CREATE TRIGGER orders_item_demo BEFORE DELETE ON items WHEN OLD.demo=1 BEGIN UPDATE order_lines SET item=NULL WHERE item=OLD.id; END`,
+]], ['orders-3', [
+  // 手工补记的大步骤，盖过自动算的。who 是经手人，day 是哪天做完的
+  `CREATE TABLE order_stages(id INTEGER PRIMARY KEY, ord INTEGER NOT NULL REFERENCES orders(id), stage TEXT NOT NULL, day TEXT NOT NULL, who TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', user TEXT NOT NULL, ts INTEGER NOT NULL, UNIQUE(ord, stage))`,
 ]]];
-export const tables = ['orders', 'order_lines', 'order_steps', 'order_logs'];
+export const tables = ['orders', 'order_lines', 'order_steps', 'order_logs', 'order_stages'];
 
 const STATUS = { open: '进行中', done: '已完成', cancel: '已取消' }, STEP = { todo: '未开始', doing: '进行中', done: '已做完' };
+// 一张订单从头到尾的六大步。能从系统里看出来的自动算，看不出来的可以手工补记
+const STAGES = { ask: '询价', quote: '报价', sure: '确认', stuff: '备料', make: '生产', ship: '发货' };
+async function stagesOf(d, o, lines, steps) {
+  const id = o.id, [enq, quote, hold, take, logs, hand] = (await d.batch([
+    d.q('SELECT COALESCE(got,ts) ts, user, owner, replied, replier FROM enquiries WHERE id=?', o.enquiry),
+    d.q("SELECT user, ts FROM quotes WHERE ord=? ORDER BY id DESC LIMIT 1", id),
+    d.q('SELECT COUNT(*) n, COALESCE(SUM(used>=qty),0) ok, COALESCE(SUM(used>0),0) some FROM holds WHERE ord=?', id),
+    d.q('SELECT k.user, k.ts FROM hold_uses u JOIN holds h ON h.id=u.hold JOIN docs k ON k.id=u.doc WHERE h.ord=? AND NOT EXISTS(SELECT 1 FROM docs v WHERE v.void_of=k.id) ORDER BY k.id DESC LIMIT 1', id),
+    d.q("SELECT act, user, max(ts) ts FROM order_logs WHERE ord=? AND act IN (SELECT value FROM json_each(?)) GROUP BY act='送货'", id, J(['送货', ...new Set(Object.values(MOVE))])),
+    d.q('SELECT stage, day, who, note FROM order_stages WHERE ord=?', id),
+  ])).map(r => r.results);
+  const e = enq[0], q = quote[0], h = hold[0], did = steps.filter(s => s.status === 'done').length, begun = did || steps.some(s => s.status === 'doing'), sent = lines.filter(l => l.sent >= l.qty).length, part = lines.some(l => l.sent > 0);
+  const way = (all, some) => (all ? 'done' : some ? 'doing' : 'todo'), last = (x, on) => (on && x ? { who: x.user, ts: x.ts } : {}), shipped = lines.length > 0 && sent === lines.length;
+  // none：系统里没有记，但后面的步骤已经走过去了
+  const auto = {
+    ask: e ? { st: 'done', who: e.owner || e.user, ts: e.ts } : { st: 'none', say: '没有记询价' },
+    quote: q ? { st: 'done', who: q.user, ts: q.ts } : e?.replied ? { st: 'done', who: e.replier, ts: e.replied } : { st: 'none', say: '没有记报价' },
+    sure: { st: 'done', who: o.user, ts: o.ts },
+    stuff: h.n ? { st: way(h.ok === h.n, h.some), say: `${h.ok} / ${h.n} 种领齐`, ...last(take[0], h.some) } : { st: begun || part ? 'none' : 'todo', say: begun || part ? '没有记备料' : '还没有预留材料' },
+    make: { st: way(steps.length && did === steps.length, begun), say: steps.length ? `${did} / ${steps.length} 道工序` : '', ...last(logs.find(l => l.act !== '送货'), begun) },
+    ship: { st: way(shipped, part), say: `${sent} / ${lines.length} 种送完`, ...last(logs.find(l => l.act === '送货'), part) },
+  };
+  return Object.entries(STAGES).map(([k, name]) => { const m = hand.find(x => x.stage === k); return { k, name, ...(m ? { st: 'done', who: m.who, day: m.day, note: m.note, hand: true } : auto[k]) }; });
+}
 // 只是例子。真实工序由管理员在页面上改，存在 meta 里
 const SAMPLE = ['下料', '折弯', '焊接', '表面处理', '装配', '检验', '发货'];
 const OLD = 500; // 已结束的订单一次给多少张
@@ -151,7 +178,7 @@ export const routes = {
       d.q('SELECT id, seq, name, status, ts FROM order_steps WHERE ord=? ORDER BY seq, id', id), d.q('SELECT id, act, note, user, ts FROM order_logs WHERE ord=? ORDER BY id DESC LIMIT 200', id),
     ])).map(r => r.results);
     if (!o[0]) throw new Bad('找不到这张订单', 404);
-    return { ...o[0], demo: !!o[0].demo, today: today(), lines: lines.map(l => ({ ...l, qty: l.qty / 1000, sent: l.sent / 1000, ...(l.price != null ? { price: l.price / 100 } : {}) })), steps, logs };
+    return { ...o[0], demo: !!o[0].demo, today: today(), lines: lines.map(l => ({ ...l, qty: l.qty / 1000, sent: l.sent / 1000, ...(l.price != null ? { price: l.price / 100 } : {}) })), steps, logs, stages: await stagesOf(d, o[0], lines, steps) };
   }],
   'POST /api/order': ['crm', ({ d, b, me }) => (b.id == null ? create(d, b, me) : edit(d, b, me))],
   'POST /api/order/status': ['crm', async ({ d, b, me }) => {
@@ -176,6 +203,14 @@ export const routes = {
     }
     return {};
   }],
+  // 补记大步骤：哪天、谁经手。del 是去掉补记，回到自动算的
+  'POST /api/order/stage': ['order.w', async ({ d, b, me }) => {
+    const id = intId(b.id), k = String(b.stage); if (!Object.hasOwn(STAGES, k)) throw new Bad('没有这一步，请刷新页面');
+    const o = await d.one('SELECT status FROM orders WHERE id=?', id); if (!o) throw new Bad('找不到这张订单', 404); if (o.status === 'cancel') throw new Bad('订单已取消，不能再改进度', 409);
+    if (b.del === true) { await d.batch([d.guard('EXISTS(SELECT 1 FROM order_stages WHERE ord=? AND stage=?)', id, k), d.q('DELETE FROM order_stages WHERE ord=? AND stage=?', id, k), log(d, id, '去掉补记', STAGES[k], me)]).catch(e => { throw isErr(e, 'guard') ? new Bad('这一步的补记已经去掉了', 409) : e; }); return {}; }
+    const at = day(b.day, '日期', { field: 'day' }), who = text(b.who, '经手人', 40, true, 'who'), note = text(b.note, '说明', 200, false, 'note');
+    await d.batch([d.q('INSERT INTO order_stages(ord,stage,day,who,note,user,ts) VALUES(?,?,?,?,?,?,?) ON CONFLICT(ord,stage) DO UPDATE SET day=excluded.day, who=excluded.who, note=excluded.note, user=excluded.user, ts=excluded.ts', id, k, at, who, note, me.name, Date.now()), log(d, id, '补记', `${STAGES[k]}，${at}，${who}${note ? '，' + note : ''}`, me)]); return {};
+  }],
   'GET /api/order/steps': ['order', ({ d }) => stepList(d)],
   'POST /api/order/steps': ['admin', async ({ d, b, by }) => {
     const s = list(b.steps, 30, '工序').map((x, i) => at(i, '道工序', () => text(x, '工序名称', 20, true)));
@@ -197,7 +232,7 @@ export const routes = {
   }],
   'POST /api/orders/demo/clear': ['admin', async ({ d, by }) => {
     const mine = 'ord IN(SELECT id FROM orders WHERE demo=1)';
-    try { await d.batch([d.guard(`NOT EXISTS(SELECT 1 FROM papers WHERE ${mine})`), ...['order_logs', 'order_steps', 'order_lines'].map(t => d.q(`DELETE FROM ${t} WHERE ${mine}`)), d.q('DELETE FROM orders WHERE demo=1'), audit(d, by, '清掉示例订单')]); } catch (e) { if (isErr(e, 'guard')) throw new Bad('示例订单开过合同或送货单，请先清掉示例单据', 409); throw e; } return {};
+    try { await d.batch([d.guard(`NOT EXISTS(SELECT 1 FROM papers WHERE ${mine})`), ...['order_logs', 'order_stages', 'order_steps', 'order_lines'].map(t => d.q(`DELETE FROM ${t} WHERE ${mine}`)), d.q('DELETE FROM orders WHERE demo=1'), audit(d, by, '清掉示例订单')]); } catch (e) { if (isErr(e, 'guard')) throw new Bad('示例订单开过合同或送货单，请先清掉示例单据', 409); throw e; } return {};
   }],
 };
 export async function notices(d, me) {

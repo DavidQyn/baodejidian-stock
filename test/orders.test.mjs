@@ -67,3 +67,13 @@ test('通知：拖期是红的，三天内是黄的', async () => {
   const d = { all: async () => [{ id: 1, no: 'DD1', title: 'a', due: day(-2), name: '客' }, { id: 2, no: 'DD2', title: 'b', due: day(3), name: '客' }] };
   const r = await notices(d, { role: 'viewer' }); assert.deepEqual(r.map(x => x.level), ['danger', 'warning']); assert.equal(r[0].hash, '#orders/1'); assert.deepEqual(await notices(d, { role: 'x' }), []);
 });
+
+test('从询价到发货的六大步：自动算，补记能盖过去也能去掉，别人只能看', async () => {
+  const o = (await admin.ok('/api/orders')).rows.find(r => r.status === 'open'), at = async (c = admin) => Object.fromEntries((await c.ok('/api/order?id=' + o.id)).stages.map(s => [s.k, s]));
+  const a = await at(); assert.deepEqual(Object.keys(a), ['ask', 'quote', 'sure', 'stuff', 'make', 'ship']); assert.equal(a.sure.st, 'done'); assert.ok(a.sure.who && a.sure.ts);
+  const put = (c, x) => c.post('/api/order/stage', { id: o.id, stage: 'stuff', day: '2026-01-02', who: '示例员工', note: '', ...x });
+  assert.equal((await put(staff, {})).s, 200); const b = (await at(viewer)).stuff; assert.deepEqual([b.st, b.who, b.day, b.hand], ['done', '示例员工', '2026-01-02', true]);
+  assert.equal((await put(viewer, {})).s, 403); for (const x of [{ stage: 'toString' }, { day: '2999-01-01' }, { who: '' }, { id: 99999999 }]) assert.ok((await put(staff, x)).s >= 400);
+  assert.equal((await put(staff, { del: true })).s, 200); assert.equal((await put(staff, { del: true })).s, 409); assert.equal((await at()).stuff.hand, undefined);
+  const logs = (await admin.ok('/api/order?id=' + o.id)).logs.map(l => l.act); assert.ok(logs.includes('补记') && logs.includes('去掉补记'));
+});

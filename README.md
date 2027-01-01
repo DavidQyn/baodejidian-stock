@@ -95,6 +95,6 @@
 
 ## 许可证
 
-本项目从 1.6.1 起用 AGPL-3.0-only（1.6.0 和以前的版本是 GPL-2.0-only），把它改了放到网上给别人用，也要把改过的源代码给他们。全文见 [LICENSE](LICENSE)。公司名、标志、文案和照片不在授权范围内；David Qiu 的个人商标也一样（`public/joint-*.svg`、`public/engineered-*.svg`）。
+本项目从 1.6.1 起用 AGPL-3.0-only（1.6.0 和以前的版本是 GPL-2.0-only），把它改了放到网上给别人用，也要把改过的源代码给他们。全文见 [LICENSE](LICENSE)。公司名、标志、文案和照片不在授权范围内；David Qiu 的个人标志（`public/joint-*.svg`、`public/engineered-*.svg` 里的）也不在 AGPL 内，它用 [CC BY-NC-ND 4.0](https://creativecommons.org/licenses/by-nc-nd/4.0/deed.zh-hans)：可以注明作者后原样转发，不能商用，不能改。
 
 用到的别人的东西：PatternFly（MIT）；Red Hat Text 和 Red Hat Display 字体（SIL OFL 1.1，授权文本在 `public/fonts/OFL.txt`）。开发时用的 Wrangler 等工具不包含在本仓库里。

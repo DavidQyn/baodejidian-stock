@@ -36,8 +36,22 @@ function orderStepper(o) {
   return `<ol class="pf-v6-c-progress-stepper pf-m-vertical" role="list">${o.steps.map(s => {
     const [mod, say, ic, text] = { todo: ['pf-m-pending', '还没开始', '', '还没开始'], doing: ['pf-m-info pf-m-current', '正在做', ORDER_STEP_ICON, `正在做，${stamp(s.ts)} 开始`], done: ['pf-m-success', '做完了', icon('success'), `做完了，${stamp(s.ts)}`] }[s.status];
     const acts = edit ? { todo: [go(s, '开始', 'doing', 'secondary')], doing: [go(s, '做完', 'done', 'primary'), go(s, '退回', 'todo', 'link')], done: [go(s, '退回', 'doing', 'link')] }[s.status] : null;
-    return `<li class="${X} ${mod}" role="listitem" aria-label="${say}"><div class="${X}-connector"><span class="${X}-icon">${ic}</span></div><div class="${X}-main"><div class="${X}-title">${esc(s.name)}</div><div class="${X}-description">${stack(text, acts && actions(acts))}</div></div></li>`;
+    return `<li class="${X} ${mod}" role="listitem" aria-label="${say}"><div class="${X}-connector"><span class="${X}-icon">${ic}</span></div><div class="${X}-main"><div class="${X}-title">${esc(s.name)}</div><div class="${X}-description"><div class="pf-v6-l-flex pf-m-space-items-sm pf-m-align-items-center"><span>${text}</span>${acts ? actions(acts) : ''}</div></div></div></li>`;
   }).join('')}</ol>`;
+}
+// 从询价到发货的六大步：宽屏横着排，手机上竖着排
+function orderStages(o) {
+  const X = 'pf-v6-c-progress-stepper', S = o.stages || [], now = S.findIndex(s => s.st !== 'done' && s.st !== 'none'), edit = o.status !== 'cancel' && can('order.w');
+  const LOOK = { done: ['pf-m-success', '做完了', icon('success')], doing: ['pf-m-info', '正在做', ORDER_STEP_ICON], todo: ['pf-m-pending', '还没开始', ''], none: ['pf-m-pending', '没有记录', ''] };
+  return `<ol class="${X} pf-m-vertical pf-m-horizontal-on-lg" role="list" aria-label="从询价到发货">${S.map((s, i) => {
+    const [mod, say, ic] = LOOK[s.st], when = s.ts ? stamp(s.ts) : s.day || '', text = [s.say || (s.st === 'done' ? '' : say), s.who, when, s.note].filter(Boolean);
+    return `<li class="${X}__step ${mod} ${i === now ? 'pf-m-current' : ''}" role="listitem" aria-label="${esc(s.name)}，${say}"${i === now ? ' aria-current="step"' : ''}><div class="${X}__step-connector"><span class="${X}__step-icon">${ic}</span></div><div class="${X}__step-main"><div class="${X}__step-title">${esc(s.name)}</div><div class="${X}__step-description">${text.map(t => `<div>${esc(t)}</div>`).join('')}${edit && (s.hand || s.st !== 'done') ? btn(s.hand ? '改' : '补记', 'order-stage', { kind: 'link inline', data: { k: s.k }, attrs: `aria-label="${s.hand ? '改' : '补记'}${esc(s.name)}"` }) : ''}</div></div></li>`;
+  }).join('')}</ol>`;
+}
+function orderStage(b) {
+  const o = ORD.one, s = o.stages.find(x => x.k === b.dataset.k), put = async (v, L, say) => { await call('/api/order/stage', { id: o.id, stage: s.k, ...v }); await loadOrder(o.id); DONE(L, say); };
+  const L = formModal(`${s.hand ? '改' : '补记'}“${s.name}”`, `<p>系统里没有记、但其实已经做完的，在这里补一笔。改动会留在“记录”里。</p>${field('day', '哪天做完的', { need: 1, type: 'date', value: s.day || D.today, attrs: `max="${D.today}"` })}${field('who', '经手人', { need: 1, value: s.hand ? s.who : D.me.name, attrs: 'maxlength="40" autocomplete="off"' })}${field('note', '说明', { value: s.note || '', attrs: 'maxlength="200" autocomplete="off"' })}${s.hand ? `<div>${link('去掉这笔补记', 'order-stage-del')}</div>` : ''}`, '保存', (v, f, L) => put(v, L, '记好了'));
+  L.stageDel = () => run(L, () => put({ del: true }, L, '补记去掉了'));
 }
 const orderNext = o => (o.status === 'open' && can('crm') && o.steps.every(s => s.status === 'done') ? alertBox('success', '工序都做完了', '货也送完的话，可以把订单标成已完成。', link('标成已完成', 'order-turn', { to: 'done' })) : '');
 const orderFacts = (o, mod) => describe([['客户', orderCustomerLink(o)], ['交期', orderDue(o)], ['客户订单号', esc(o.ref)], ['下单日期', esc(o.date)], ['状态', orderLabel(o)], ['询价', o.enquiry && can('crm') && pageOf('enquiries') ? `<a href="#enquiries/${o.enquiry}">看这条询价</a>` : ''], ['录入', `${esc(o.user)}，${stamp(o.ts)}`], ['备注', esc(o.note)]], mod);
@@ -129,7 +143,7 @@ const orderLineCols = o => [
 const orderLineMoney = l => Math.round(milli(l.qty) * Math.round(l.price * 100) / 1000) / 100;
 const orderTotal = ls => { const none = ls.filter(l => l.price == null || l.price === '').length; return none === ls.length ? '都还没填单价' : `合计 ${orderYuan(ls.reduce((n, l) => n + (l.price == null || l.price === '' ? 0 : Math.round(orderLineMoney(l) * 100)), 0) / 100)}${none ? `，其中 ${none} 行还没填单价` : ''}`; };
 const ORDER_TAB = {
-  steps: o => stack(orderNext(o), grid([[card('工序', orderStepper(o)), 'pf-m-7-col-on-lg'], [card('订单信息', orderFacts(o, '')), 'pf-m-5-col-on-lg']], 'pf-m-all-12-col')),
+  steps: o => stack(orderNext(o), o.stages?.length ? `<div class="pf-v6-c-card"><div class="pf-v6-c-card__body stages">${orderStages(o)}</div></div>` : '', `<div class="two">${grid([[card('工序', orderStepper(o)), 'pf-m-7-col-on-lg'], [card('订单信息', orderFacts(o, '')), 'pf-m-5-col-on-lg']], 'pf-m-all-12-col')}</div>`),
   lines: o => stack(table('零件明细', orderLineCols(o), o.lines, { grid: 'lg' }), can('money') ? `<p>${orderTotal(o.lines)}</p>` : ''),
   logs: o => table('记录', [{ t: '时间', td: 'pf-m-nowrap', c: l => stamp(l.ts) }, { t: '账号', c: l => esc(l.user) }, { t: '做了什么', td: 'pf-m-nowrap', c: l => esc(l.act) }, { t: '说明', mod: 'pf-m-width-50', c: l => esc(l.note) }], o.logs) + (o.logs.length >= 200 ? small('只列最近 200 条。') : ''),
   papers(o) {
@@ -264,7 +278,7 @@ Object.assign(ACT, {
   },
   'order-side-close'() { const id = ORD.side; ORD.side = 0; drawOrderSide(); $(`[data-act="order-open"][data-id="${id}"]`)?.focus(); },
   'order-tab'(b) { ORD.tab = b.dataset.tab; if (ORD.tab === 'papers') ORD.papers = null; if (ORD.tab === 'holds') QT.holds = null; draw(); },
-  'order-step': orderStep, 'order-turn': b => orderTurn(b.dataset.to), 'order-steps': orderSteps,
+  'order-stage': orderStage, 'order-stage-del': () => top1().stageDel(), 'order-step': orderStep, 'order-turn': b => orderTurn(b.dataset.to), 'order-steps': orderSteps,
   'order-new': () => orderNew(), 'order-edit': () => orderForm(ORD.one), 'order-to-customers'() { close(); location.hash = 'customers'; },
   'order-paper': b => paperNew(b.dataset.type, { order: ORD.one.id, customer: ORD.one.customer }),
   'orders-demo': async b => { busy(b, true); try { await call('/api/orders/demo', {}); await loadOrders(); } finally { if (b.isConnected) busy(b, false); } },
