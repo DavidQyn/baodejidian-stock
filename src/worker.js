@@ -22,7 +22,7 @@ const MODULES = [auth, stock, crm, orders, papers, quotes, web, notices, home, v
 const TABLES = MODULES.flatMap(m => m.tables || []);
 const ROUTES = Object.assign({}, ...MODULES.map(m => m.routes), backup.backupRoutes(TABLES));
 // 这些接口不改库存、订单这类大家共用的数据，做完不用让别的页面重新读
-const QUIET = new Set([...Object.keys(auth.routes), ...Object.keys(notices.routes), ...Object.keys(sessions.routes), 'POST /api/drawing/part', 'POST /api/backups', 'POST /api/sheets/check', 'POST /api/web/enquiry']); // 官网提交不算改动，免得陌生人让版本号一直变
+const QUIET = new Set([...Object.keys(auth.routes), ...Object.keys(notices.routes), ...Object.keys(sessions.routes), 'POST /api/drawing/part', 'POST /api/backups', 'POST /api/sheets/check', 'POST /api/sheets/uses', 'POST /api/web/enquiry']); // 官网提交不算改动，免得陌生人让版本号一直变
 const SCHEMA = [['base-1', [`CREATE TABLE meta(k TEXT PRIMARY KEY, v TEXT NOT NULL)`, `CREATE TABLE guard(ok INTEGER CONSTRAINT guard_ok CHECK(ok=1))`]], ...MODULES.flatMap(m => m.schema || [])];
 
 /* ---------- 建表：第一次打开时自动建，以后只加不改 ---------- */

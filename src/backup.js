@@ -86,8 +86,8 @@ export const backupRoutes = tables => ({
     if (!n) await audit(d, by, '下载云端备份', new Date(at + 8 * 3600e3).toISOString().slice(0, 16).replace('T', ' ')).run(); if (n === x.parts - 1) await d.run("INSERT INTO meta(k,v) VALUES('backup_at',?) ON CONFLICT(k) DO UPDATE SET v=max(CAST(v AS INTEGER),CAST(excluded.v AS INTEGER))", String(at)); return { part, parts: x.parts };
   }, { sure: true }],
   'POST /api/restore': ['admin', async ({ d, b, by, env, raw }) => {
-    const { parts, next } = await read(b.backup, env, raw, b.recovery), used = 'SELECT 1 x WHERE ' + tables.filter(t => t !== 'web_enquiries').map(t => `EXISTS(SELECT 1 FROM ${t})`).join(' OR ');
-    const st = [d.guard(`NOT EXISTS(${used})`), d.q('DELETE FROM web_enquiries')], /* 陌生人在官网提交的不算已有数据 */ n = {}, check = [], known = {};
+    const { parts, next } = await read(b.backup, env, raw, b.recovery), used = 'SELECT 1 x WHERE ' + tables.filter(t => t !== 'web_enquiries').map(t => `EXISTS(SELECT 1 FROM ${t}${t === 'sheets' ? ' WHERE undone=0' : ''})`).join(' OR ');
+    const st = [d.q('DELETE FROM sheets WHERE undone>0'), d.guard(`NOT EXISTS(${used})`), d.q('DELETE FROM web_enquiries')], /* 已经撤回的导入日志、陌生人在官网提交的，都不算已有数据 */ n = {}, check = [], known = {};
     if (next) st.push(d.guard("EXISTS(SELECT 1 FROM meta WHERE k='vault' AND v=?)", raw), d.q("UPDATE meta SET v=? WHERE k='vault'", next.raw), d.q("DELETE FROM meta WHERE k='paper_company'"), d.q('DELETE FROM uploads'), d.q('DELETE FROM drawing_chunks')); // 用旧密钥存的，以后打不开
     for (const x of parts) {
       if (x.meta) { for (const [k, v] of x.meta) if (META.includes(k)) st.push(d.q('INSERT INTO meta(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v', k, v)); continue; }

@@ -9,7 +9,7 @@ import { boot, key } from './helper.mjs';
 const src = f => readFileSync(new URL('../public/' + f, import.meta.url), 'utf8');
 function page(today = '2026-12-31') {
   const c = vm.createContext({ document: { addEventListener() {} }, ON_LOGOUT: [], PAGES: [['', []]], NOTE_KIND: {}, ACT: {}, VIEW: {}, fetchInto: () => 0, fmt: String, D: { today } });
-  vm.runInContext(src('xlsx.js') + src('sheets.js') + ';globalThis.T={readBook,shPlan,shOrder,shLeft,xlDay,shWords}', c); return c.T;
+  vm.runInContext(src('xlsx.js') + src('sheets.js') + ';globalThis.T={shSame,readBook,shPlan,shOrder,shLeft,xlDay,shWords}', c); return c.T;
 }
 const P = ['甲件', '乙件'], day = n => 46000 + n, sheet = (name, rows, sum) => ({ name, old: false, rows: [[name], ['', '进料', , '发货'], ['日期', ...P, ...P, '备注'], ...rows, ['合计', ...(sum || [1, 2, 3, 4].map(i => rows.reduce((a, r) => a + (Number(r[i]) || 0), 0)))]] });
 const fake = () => [
@@ -36,15 +36,31 @@ test('导入：整批写进去，重复不记两次，少一件都不写；撤�
   assert.equal((await staff.post('/api/sheets', { ...b, docs: [['out', '成品发货', '2026-01-01', '', key(), [[0, 1]]]] })).s, 409); assert.deepEqual(await stock(), {});
   await staff.ok('/api/sheets', b); const want = { 'X1长料有槽-甲件': 15, 'X1长料有槽-乙件': 25, 'X3长料-甲件': 0, 'X3长料-乙件': 0 }; assert.deepEqual(await stock(), want);
   assert.equal((await staff.ok('/api/sheets', b)).again, true); assert.equal((await staff.post('/api/sheets', { ...b, key: key() })).s, 409); assert.deepEqual(await stock(), want);
-  const c = await staff.ok('/api/sheets/check', { party: '示例客户', keys: b.docs.slice(1).map(d => d[4]), codes: ['X1长料有槽-甲件', '没有'] }); assert.equal(c.have.length, b.docs.length - 1); assert.equal(c.gone.length, 1); assert.deepEqual(c.items.map(i => [i.qty, i.imp]), [[15, true]]);
+  // 别的客户、手工建的物料，不能混进来
+  const mix = (code, party) => staff.post('/api/sheets', { ...b, key: key(), party, items: [[code, '料', '']], docs: [['in', '客户来料', '2026-12-31', '', key(), [[0, 7]]]] }); const no = await mix('X1长料有槽-甲件', '别的客户'); assert.equal(no.s, 409); assert.match(no.o.error, /示例客户/); await staff.ok('/api/item', { code: 'OWN-1', name: '自己的', unit: '件' }); assert.equal((await mix('OWN-1', '示例客户')).s, 409); { const own = (await admin.ok('/api/data')).items.find(i => i.code === 'OWN-1'); assert.equal(own.qty, 0); await staff.ok('/api/item/delete', { id: own.id }); }
+  const c = await staff.ok('/api/sheets/check', { party: '示例客户', keys: b.docs.slice(1).map(d => d[4]), codes: ['X1长料有槽-甲件', '没有'] }); assert.ok(c.past.length >= 2 && c.past.every(x => x.imp && x.ls.some(l => l[0] === 'X1长料有槽-甲件'))); assert.equal(c.gone.length, 1); assert.deepEqual(c.items.map(i => [i.qty, i.imp]), [[15, true]]);
   const row = (await staff.ok('/api/sheets')).rows[0]; assert.equal(row.items, 4); assert.equal(row.docs, b.docs.length); assert.match(row.note, /X4/);
   const moves = (await staff.ok('/api/moves')).rows, nos = moves.map(m => m.no); assert.ok(nos.every(n => /^(RK|CK|PD)\d{8}-\d{3}$/.test(n)), nos.join());
   // 后来又动过，不能整批撤；冲销以后账上还有记录，也不行
   const item = (await admin.ok('/api/data')).items.find(i => i.code === 'X1长料有槽-甲件'), one = { type: 'in', kind: '客户来料', date: '2026-12-31', lines: [{ item: item.id, qty: 1 }], key: key() }; const r = await staff.post('/api/doc', one); assert.equal(r.s, 200, JSON.stringify(r.o)); assert.equal((await admin.post('/api/sheets/undo', { id: row.id })).s, 409);
+  const u = await admin.ok('/api/sheets/uses', { id: row.id }); assert.deepEqual([u.n, u.rows[0].no], [1, r.o.no]); assert.equal((await staff.post('/api/sheets/uses', { id: row.id })).s, 403);
+  // 还是要撤：单据留着，另开一张盘点单减回去；单独冲销过的不再减第二次
+  const d = (await staff.ok('/api/moves?item=' + item.id)).rows.find(m => m.kind === '其他入库'); await staff.ok('/api/void', { doc: d.doc, key: key(), note: '错了' }); await admin.ok('/api/sheets/undo', { id: row.id, force: true });
+  assert.deepEqual(await stock(), { 'X1长料有槽-甲件': 1, 'X1长料有槽-乙件': 0, 'X3长料-甲件': 0, 'X3长料-乙件': 0 }); assert.equal((await admin.post('/api/sheets/undo', { id: row.id, force: true })).s, 404); const log = (await staff.ok('/api/sheets')).rows[0]; assert.ok(log.undone); assert.equal(log.undone_by, '老板');
+  await staff.ok('/api/sheets', { ...b, key: key() }); assert.equal((await stock())['X1长料有槽-甲件'], 16); // 撤回以后可以重新导
+  // 已经发掉一部分，退回去会变负数
+  await staff.ok('/api/doc', { ...one, key: key(), type: 'out', kind: '成品发货', lines: [{ item: item.id, qty: 10 }] }); const two = (await staff.ok('/api/sheets')).rows[0].id; assert.equal((await admin.post('/api/sheets/undo', { id: two, force: true })).s, 409); assert.equal((await stock())['X1长料有槽-甲件'], 6);
+});
+test('找重复：一模一样的、像的都认出来，一张只配一张', () => {
+  const T = page(), doc = (date, q, type = 'in', k = 'n') => ({ type, date, lines: [['A', q], ['B', q]], key: k }), old = (no, date, q, k = 'o' + no, type = 'in') => ({ no, key: k, date, type, ls: [['B', q], ['A', q]] });
+  const run = (docs, past) => docs.map(d => { const x = T.shSame(docs, past, y => y.key).get(d); return x ? [x.o.no, x.same] : null; }).map(x => x && [...x]);
+  assert.deepEqual(run([doc('2026-01-05', 5, 'in', 'k1')], [old('1', '2026-01-05', 5, 'k1')]), [['1', true]]);
+  assert.deepEqual(run([doc('2026-01-05', 5)], [old('1', '2026-01-07', 5)]), [['1', false]]); assert.deepEqual(run([doc('2026-01-05', 5)], [old('1', '2026-01-09', 5)]), [null]); assert.deepEqual(run([doc('2026-01-05', 5)], [old('1', '2026-01-05', 6)]), [['1', false]]); assert.deepEqual(run([doc('2026-01-05', 5)], [old('1', '2026-01-05', 5, 'z', 'out')]), [null]);
+  assert.deepEqual(run([doc('2026-01-05', 5, 'in', 'a'), doc('2026-01-05', 5, 'in', 'b')], [old('1', '2026-01-05', 5)]), [['1', false], null]); // 同一天两笔一样的，库里只有一笔，只提醒一张
 });
 test('撤回：没人动过就全退回去，还能重新导', async () => {
   const T = page(), { admin } = await (await boot()).team(), b = body(T, T.readBook(fake())); await admin.ok('/api/sheets', b); const id = (await admin.ok('/api/sheets')).rows[0].id;
-  await admin.ok('/api/sheets/undo', { id }); assert.equal((await admin.ok('/api/data')).items.length, 0); assert.equal((await admin.ok('/api/moves')).rows.length, 0); assert.equal((await admin.post('/api/sheets/undo', { id })).s, 404);
+  await admin.ok('/api/sheets/undo', { id }); assert.equal((await admin.ok('/api/data')).items.length, 0); assert.equal((await admin.ok('/api/moves')).rows.length, 0); assert.ok((await admin.ok('/api/sheets')).rows[0].undone); assert.equal((await admin.post('/api/sheets/undo', { id })).s, 404);
   await admin.ok('/api/sheets', { ...b, key: key() }); assert.equal((await admin.ok('/api/data')).items.length, 4); const f = await admin.backup(), now = JSON.stringify((await admin.ok('/api/data')).items.map(i => [i.code, i.qty])), again = (await admin.ok('/api/sheets')).rows[0].id;
   await admin.ok('/api/sheets/undo', { id: again }); await admin.ok('/api/restore', { backup: f }); assert.equal(JSON.stringify((await admin.ok('/api/data')).items.map(i => [i.code, i.qty])), now);
   await admin.ok('/api/sheets/undo', { id: again }); assert.equal((await admin.ok('/api/data')).items.length, 0); // 恢复以后也还能撤回
