@@ -30,7 +30,8 @@ test('浏览器报的地址：单独存，只改自己这台，不能拿来踢�
   for (const ip of ['999.1.1.1', ':::/64', ':::', '1:2', '1.2.3.4.', '12345::']) assert.equal((await say(staff, [ip])).s, 400, ip);
 });
 test('用恢复码重设成功，封掉的网络全解开', async () => {
-  const a = await boot(), { admin, staff, recovery } = await a.team(), V = '203.0.113.50'; await staff.go('GET', '/api/me', null, { 'CF-Connecting-IP': V }); const s = (await admin.ok('/api/sessions')).sessions.find(x => x.name === 'staff'); await admin.ok('/api/session/kick', { id: s.id, made: s.made, net: true, hours: 24 });
+  const a = await boot(), { admin, staff, recovery } = await a.team(), V = '203.0.113.50'; for (const ip of ['2001:db8:50::1', V]) await staff.go('GET', '/api/me', null, { 'CF-Connecting-IP': ip }); // 两种都报：有的机器上本机地址是 IPv6，会和管理员算成同一个网络
+  const s = (await admin.ok('/api/sessions')).sessions.find(x => x.name === 'staff'); await admin.ok('/api/session/kick', { id: s.id, made: s.made, net: true, hours: 24 });
   const c = new a.Client(), go = (u, b) => c.go('POST', u, b, { 'CF-Connecting-IP': V }), pass = await c.pass('老板', 'next ' + PASS); assert.equal((await go('/api/login', { name: '老板', pass, as: 'admin' })).s, 403);
   assert.equal((await go('/api/recover', { name: '老板', recovery, pass: c.fresh('老板', 'next ' + PASS) })).s, 200); assert.equal((await go('/api/login', { name: '老板', pass: await c.pass('老板', 'next ' + PASS), as: 'admin' })).s, 200);
 });
