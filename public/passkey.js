@@ -30,16 +30,19 @@ async function keyLogin(b) {
   } catch (e) { if (b.isConnected) authError(e.message); } finally { authBusy = false; if (b.isConnected) busy(b, false); }
 }
 const deviceName = () => { const u = navigator.userAgent; return /iPhone/.test(u) ? 'iPhone' : /iPad/.test(u) ? 'iPad' : /Android/.test(u) ? '安卓手机' : /Windows/.test(u) ? 'Windows 电脑' : /Mac/.test(u) ? 'Mac' : '通行密钥'; };
+let awayTry = 0; // 扫码失败过几次。单数次以后换宽松的写法（和 webauthn.io 的默认一样），好分清是不是要求太严
 async function keyAdd() {
   // 这台设备自己能存的，就直接存这里，不让系统先弹二维码
   const here = await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable?.().catch(() => false), mine = deviceName(), pc = /Windows|Mac/.test(mine);
   formModal('加通行密钥', `<p>点“下一步”后，按提示用指纹、人脸或 PIN 确认。公用的电脑上不要加。</p>${radios('place', '存在哪里', [['here', here ? `这台设备（${mine}）` : `这台设备（没有设指纹、人脸或 PIN，用不了）`], ['away', '别的手机或安全钥匙']], here ? 'here' : 'away')}
     ${pc ? `<div class="pf-v6-c-form__group" data-away><p><strong>更稳的办法：直接在手机上加。</strong>用手机相机扫这个码，打开本系统，登录后到“我的账号”里点“加一把”。</p><div class="qr-box">${qrSvg(location.origin + location.pathname + '#me', '用手机打开本系统')}</div><p>点“下一步”是让系统扫码，要做到这三条：</p><ul class="pf-v6-c-list" role="list"><li>电脑和手机都开着蓝牙，放在一起。电脑没有蓝牙就不能扫码。</li><li>用手机自带的相机扫，不要用微信扫。</li><li>iPhone 要打开 iCloud 里的“密码和钥匙串”。</li></ul></div>` : ''}${field('name', '名字', { need: 1, value: mine, help: '方便以后认出是哪一台。', attrs: 'maxlength="30" autocomplete="off"' })}`, '下一步', async (v, f, L) => {
-    const at = v.place === 'away' ? 'away' : 'here', t = await call('/api/passkey/new', {}), k = await ask(() => navigator.credentials.create({ publicKey: {
+    const at = v.place === 'away' ? 'away' : 'here', easy = at === 'away' && awayTry % 2 === 1, want = easy ? 'preferred' : 'required', t = await call('/api/passkey/new', {}), k = await ask(() => navigator.credentials.create({ publicKey: {
       challenge: unb64(t.challenge), rp: { id: t.host, name: '宝德机电 库存管理' }, user: { id: unb64(t.user), name: D.me.name, displayName: D.me.name },
       pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }], excludeCredentials: t.have.map(id => ({ type: 'public-key', id: unb64(id) })),
-      authenticatorSelection: { authenticatorAttachment: at === 'here' ? 'platform' : 'cross-platform', residentKey: 'required', requireResidentKey: true, userVerification: 'required' }, hints: at === 'here' ? ['client-device'] : ['hybrid', 'security-key'], attestation: 'none', timeout: 240000,
-    } }), at), r = k.response;
+      authenticatorSelection: { ...(easy ? {} : { authenticatorAttachment: at === 'here' ? 'platform' : 'cross-platform' }), residentKey: want, requireResidentKey: !easy, userVerification: want }, ...(easy ? {} : { hints: at === 'here' ? ['client-device'] : ['hybrid', 'security-key'] }), extensions: { credProps: true }, attestation: 'none', timeout: 240000,
+    } }), at).catch(e => { if (at === 'away') { awayTry++; e.message += easy ? '（宽松写法也不行）' : '。再点一次“下一步”，会换一种写法再试'; } throw e; }), r = k.response;
+    // 没把账号存进去的安全钥匙，登录时认不出是谁，不能用
+    if (k.getClientExtensionResults?.().credProps?.rk === false) throw new Error('这把钥匙存不了账号，请换手机或别的钥匙');
     await call('/api/passkey/add', { name: v.name.trim(), id: b64url(k.rawId), client: b64url(r.clientDataJSON), auth: b64url(r.getAuthenticatorData()), pub: b64url(r.getPublicKey()), alg: r.getPublicKeyAlgorithm() });
     passkeys = null; DONE(L, '加好了，下次可以用它登录'); await load();
   });
