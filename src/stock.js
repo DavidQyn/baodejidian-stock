@@ -36,7 +36,9 @@ const readItem = b => ({
 });
 export const cats = async d => { const r = await d.one("SELECT v FROM meta WHERE k='cats'"); return r ? JSON.parse(r.v) : CATS; };
 const FROM = `FROM lines l JOIN docs d ON d.id=l.doc JOIN items i ON i.id=l.item LEFT JOIN docs v ON v.void_of=d.id LEFT JOIN docs o ON o.id=d.void_of`;
-const MOVES = `SELECT l.id, d.id doc, d.no, d.type, d.kind, d.date, d.party, d.ref, d.person, d.note, d.user, d.ts, l.item, l.qty, l.after, l.batch, i.code, i.name, i.spec, i.unit, o.no void_no, v.no voided_by ${FROM}`;
+// 跟着整批导入一起撤回了的单子，和撤回时开的那张盘点单，不能再单独冲销
+const BACK = "(d.key LIKE 'undo-%' OR EXISTS(SELECT 1 FROM sheets s WHERE s.id=d.imp AND s.undone>0))";
+const MOVES = `SELECT l.id, d.id doc, d.no, d.type, d.kind, d.date, d.party, d.ref, d.person, d.note, d.user, d.ts, l.item, l.qty, l.after, l.batch, i.code, i.name, i.spec, i.unit, o.no void_no, v.no voided_by, ${BACK} back ${FROM}`;
 const moveOut = r => ({ ...r, qty: r.qty / 1000, after: r.after / 1000 });
 const NEAR = 3000;
 function where(p) {
@@ -154,7 +156,8 @@ export const routes = {
     const lines = (await d.all('SELECT item,qty,batch FROM lines WHERE doc=? ORDER BY id', x.id)).map(l => ({ ...l, qty: -l.qty }));
     // 先加后减，免得同一张单里有加有减时中途变成负数
     lines.sort((p, q) => q.qty - p.qty);
-    return commit(d, postStmts(d, { type: 'void', kind: '冲销', date: today(), party: x.party, ref: x.ref, note: text(b.note, '冲销原因', 300, true, 'note'), key, void_of: x.id }, lines, me), key, lines);
+    const back = () => d.one(`SELECT 1 x FROM docs d WHERE d.id=? AND ${BACK}`, x.id), gone = () => new Bad('这张单已经跟着导入一起撤回了', 409); if (await back()) throw gone();
+    try { return await commit(d, [d.guard(`NOT EXISTS(SELECT 1 FROM docs d WHERE d.id=? AND ${BACK})`, x.id), ...postStmts(d, { type: 'void', kind: '冲销', date: today(), party: x.party, ref: x.ref, note: text(b.note, '冲销原因', 300, true, 'note'), key, void_of: x.id }, lines, me)], key, lines); } catch (e) { if (isErr(e, 'guard')) throw gone(); throw e; }
   })],
   'POST /api/count': ['stock.w', ({ d, b, me }) => again(async () => {
     const key = keyOf(b.key), old = await done(d, key); if (old) return old; const seen = new Set();
