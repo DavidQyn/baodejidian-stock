@@ -57,6 +57,10 @@ main[tabindex="-1"]:focus { outline: none; }
 .avatar-photo { object-fit: cover; }
 svg.pf-v6-c-avatar { display: block; }
 .av-colors { overflow-x: auto; }
+/* 裁照片：圆框里看到的就是头像 */
+.av-crop { display: grid; justify-items: start; gap: var(--pf-t--global--spacer--sm); margin-block-end: var(--pf-t--global--spacer--md); } .av-crop[hidden] { display: none; }
+.av-crop canvas { inline-size: 12rem; block-size: 12rem; border-radius: 50%; cursor: grab; touch-action: none; box-shadow: 0 0 0 1px var(--pf-t--global--border--color--default); } .av-crop canvas:active { cursor: grabbing; }
+.av-zoom { display: flex; align-items: center; gap: var(--pf-t--global--spacer--sm); } .av-zoom input { inline-size: 9rem; accent-color: var(--pf-t--global--color--brand--default); }
 /* 卡片里的列表：左右和卡片里别的字对齐 */
 .pf-v6-c-card .pf-v6-c-data-list { --pf-v6-c-data-list__item-row--PaddingInlineStart: 0; --pf-v6-c-data-list__item-row--PaddingInlineEnd: 0; }
 /* 设置列表：头尾的线不要，下面接的内容和名称对齐 */
