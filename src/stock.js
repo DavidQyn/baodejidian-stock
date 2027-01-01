@@ -98,9 +98,9 @@ export const routes = {
     // v 和上次一样，说明谁都没改过，不用再读一遍
     const t = today(), v = [rev, t, me.role, me.otp ? 1 : 0, me.passkey ? 1 : 0].join('.'); if (url.searchParams.get('v') === v) return { same: true };
     const cnt = `SELECT count(*) n FROM docs d WHERE d.type=? AND d.date=? AND NOT EXISTS(SELECT 1 FROM docs v WHERE v.void_of=d.id)`;
-    const [items, a, b, recent, c] = await d.batch([d.q('SELECT * FROM items ORDER BY code'), d.q(cnt, 'in', t), d.q(cnt, 'out', t), d.q(MOVES + ' ORDER BY l.id DESC LIMIT 8'), d.q("SELECT v FROM meta WHERE k='cats'")]);
+    const [items, a, b, recent, c, pic] = await d.batch([d.q('SELECT * FROM items ORDER BY code'), d.q(cnt, 'in', t), d.q(cnt, 'out', t), d.q(MOVES + ' ORDER BY l.id DESC LIMIT 8'), d.q("SELECT v FROM meta WHERE k='cats'"), d.q('SELECT avatar FROM users WHERE id=?', me.id)]);
     const rows = items.results.map(itemOut);
-    return { v, version: VERSION, me: { id: me.id, name: me.name, role: me.role, otp: me.otp, passkey: me.passkey, caps: me.caps }, today: t, kinds: KINDS, cats: c.results[0] ? JSON.parse(c.results[0].v) : CATS, items: rows, demo: rows.some(i => i.demo), inToday: a.results[0].n, outToday: b.results[0].n, recent: recent.results.map(moveOut) };
+    return { v, version: VERSION, me: { id: me.id, name: me.name, role: me.role, otp: me.otp, passkey: me.passkey, caps: me.caps, avatar: pic.results[0].avatar }, today: t, kinds: KINDS, cats: c.results[0] ? JSON.parse(c.results[0].v) : CATS, items: rows, demo: rows.some(i => i.demo), inToday: a.results[0].n, outToday: b.results[0].n, recent: recent.results.map(moveOut) };
   }],
   'GET /api/moves': ['stock', async ({ d, url }) => {
     const [w, a] = where(url.searchParams), before = Number(url.searchParams.get('before')) || 0;

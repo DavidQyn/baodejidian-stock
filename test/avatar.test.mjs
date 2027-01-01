@@ -1,0 +1,12 @@
+// SPDX-License-Identifier: GPL-2.0-only
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { boot } from './helper.mjs';
+
+test('头像：只能改自己的，只收文字和真的小图', async () => {
+  const { admin, staff, viewer } = await (await boot()).team(), set = (c, avatar) => c.post('/api/avatar', { avatar }), jpg = b => 'data:image/jpeg;base64,' + Buffer.from(b).toString('base64');
+  assert.equal((await staff.ok('/api/data')).me.avatar, '');
+  for (const v of ['t:blue:仓', 't:red:AB', jpg([255, 216, 255, 224, 1, 2]), '']) { assert.equal((await set(viewer, v)).s, 200, v); assert.equal((await viewer.ok('/api/data')).me.avatar, v); }
+  for (const v of ['t:pink:A', 't:blue:', 't:blue:ABC', 't:blue:\u202eA', 'x', null, 5, 'javascript:1', 'https://x/a.png', 'data:image/svg+xml;base64,PHN2Zz4=', 'data:text/html;base64,PHN2Zz4=', jpg([60, 115, 118, 103]), jpg([255, 216, 255]) + '" onerror="x', jpg([255, 216, 255, ...new Uint8Array(20000)])]) assert.equal((await set(staff, v)).s, 400, String(v).slice(0, 60));
+  await set(staff, 't:teal:仓'); const { users } = await admin.ok('/api/users'); assert.equal(users.find(u => u.role === 'staff').avatar, 't:teal:仓'); assert.equal(users.find(u => u.role === 'admin').avatar, '');
+});

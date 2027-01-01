@@ -43,6 +43,9 @@ main[tabindex="-1"]:focus { outline: none; }
 /* 关于：背景图和登录页同一张，位置照官网 */
 .about .pf-v6-c-about-modal-box { flex: 1; min-height: 0; --pf-v6-c-about-modal-box--BackgroundImage: url(/login-bg.svg); --pf-v6-c-about-modal-box--BackgroundPosition: calc(100% + 40px) calc(100% + 24px); }
 @media (max-width: 61.99rem) { .about .pf-v6-c-about-modal-box { --pf-v6-c-about-modal-box--BackgroundSize: 260px; } }
+/* 头像照片裁成圆的；颜色多，窄屏上可以横着滑 */
+.avatar-photo { object-fit: cover; }
+.av-colors { overflow-x: auto; }
 /* 主题菜单每组的小标题 */
 .theme-title { margin-block-end: var(--pf-t--global--spacer--sm); font-weight: var(--pf-t--global--font--weight--body--bold); }
 /* 玻璃：PatternFly 把各块变成半透明，后面要有颜色才看得出来 */

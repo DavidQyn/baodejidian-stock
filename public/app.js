@@ -234,14 +234,15 @@ function setNav(open) {
 }
 wideNav.addEventListener('change', () => setNav(wideNav.matches));
 document.addEventListener('themechange', () => { const b = $('[data-menu="theme"]'); if (b) b.firstElementChild.innerHTML = icon(isDark() ? 'moon' : 'sun'); });
+const whoKey = () => `${D.me.id}/${D.me.role}/${D.me.name}/${D.me.avatar}`; // 变了就重画外框
 function shell() {
   const H = B + '--hamburger-icon', name = esc(D.me.name);
   $('#app').innerHTML = `<div class="pf-v6-c-page"><div class="pf-v6-c-skip-to-content"><a class="${B} pf-m-primary" href="#main" data-act="skip"><span class="${B}__text">跳到正文</span></a></div>
     <header class="pf-v6-c-masthead"><div class="pf-v6-c-masthead__main"><span class="pf-v6-c-masthead__toggle"><button class="${B} pf-m-hamburger pf-m-plain" type="button" data-act="menu" aria-label="菜单" aria-expanded="false"><span class="${B}__icon"><svg viewBox="0 0 10 10" class="${H} pf-v6-svg" width="1em" height="1em" aria-hidden="true"><path class="${H}--top" d="M1,1 L9,1"/><path class="${H}--middle" d="M1,5 L9,5"/><path class="${H}--arrow" d="M1,5 L1,5 L1,5"/><path class="${H}--bottom" d="M9,9 L1,9"/></svg></span></button></span><div class="pf-v6-c-masthead__brand pf-v6-u-align-items-center"><a class="pf-v6-c-masthead__logo brand" href="#home">${brand('lg')}</a></div></div>
-    <div class="pf-v6-c-masthead__content"><div class="pf-v6-c-toolbar pf-m-static"><div class="pf-v6-c-toolbar__content"><div class="pf-v6-c-toolbar__content-section pf-m-align-items-center"><div class="pf-v6-c-toolbar__item pf-m-align-end" data-bell>${bell()}</div><div class="pf-v6-c-toolbar__item">${menuToggle('', 'theme', { icon: isDark() ? 'moon' : 'sun', caret: 1, title: '主题和深浅色' })}</div><div class="pf-v6-c-toolbar__item pf-m-hidden pf-m-visible-on-md">${menuToggle(D.me.name, 'user', { avatar: 1 })}</div><div class="pf-v6-c-toolbar__item pf-m-hidden-on-md">${menuToggle('', 'user', { avatar: 1, mod: 'pf-m-plain', title: `账号 ${name}` })}</div></div></div></div></div></header>
+    <div class="pf-v6-c-masthead__content"><div class="pf-v6-c-toolbar pf-m-static"><div class="pf-v6-c-toolbar__content"><div class="pf-v6-c-toolbar__content-section pf-m-align-items-center"><div class="pf-v6-c-toolbar__item pf-m-align-end" data-bell>${bell()}</div><div class="pf-v6-c-toolbar__item">${menuToggle('', 'theme', { icon: isDark() ? 'moon' : 'sun', caret: 1, title: '主题和深浅色' })}</div><div class="pf-v6-c-toolbar__item pf-m-hidden pf-m-visible-on-md">${menuToggle(D.me.name, 'user', { avatar: avatar(D.me) })}</div><div class="pf-v6-c-toolbar__item pf-m-hidden-on-md">${menuToggle('', 'user', { avatar: avatar(D.me), mod: 'pf-m-plain', title: `账号 ${name}` })}</div></div></div></div></div></header>
     <div class="pf-v6-c-page__sidebar"><div class="pf-v6-c-page__sidebar-main"><div class="pf-v6-c-page__sidebar-body"><nav class="pf-v6-c-nav" aria-label="主菜单">${PAGES.filter(x => x[1].some(p => can(p[2]))).map(([group, list], g) => `<section class="pf-v6-c-nav__section" aria-labelledby="nav-${g}"><h2 class="pf-v6-c-nav__section-title" id="nav-${g}">${group}</h2><ul class="pf-v6-c-nav__list" role="list">${list.filter(p => can(p[2])).map(([k, t]) => `<li class="pf-v6-c-nav__item"><a href="#${k}" class="pf-v6-c-nav__link" data-nav="${k}"><span class="pf-v6-c-nav__link-text">${t}</span></a></li>`).join('')}</ul></section>`).join('')}</nav></div></div></div>
     <div class="pf-v6-c-page__drawer"><div class="pf-v6-c-drawer" id="notices"><div class="pf-v6-c-drawer__main"><div class="pf-v6-c-drawer__content"><div class="pf-v6-c-page__main-container" tabindex="-1"><main class="pf-v6-c-page__main" id="main" tabindex="-1"></main></div></div><div class="pf-v6-c-drawer__panel pf-m-width-33" hidden><div class="pf-v6-c-drawer__body pf-m-no-padding"><div class="pf-v6-c-notification-drawer" data-notices></div></div></div></div></div></div></div>`;
-  shell.who = `${D.me.id}/${D.me.role}/${D.me.name}`; setNav(wideNav.matches);
+  shell.who = whoKey(); setNav(wideNav.matches);
 }
 const pageOf = k => PAGES.flatMap(p => p[1]).find(p => p[0] === k);
 const section = (html, mod = '') => `<section class="pf-v6-c-page__main-section ${mod}"><div class="pf-v6-c-page__main-body">${html}</div></section>`;
@@ -260,7 +261,7 @@ function draw() {
   let hash = location.hash; if (!pageOf(page) || !can(pageOf(page)[2])) { page = 'home'; subId = ''; hash = '#home'; } // 没权限的页面回到总览
   const door = (D.me.role === 'admin' ? '/admin' : '/') + hash; // 网址跟着身份走，退出后回到对的登录口
   if (location.pathname + location.hash !== door) history.replaceState(null, '', door);
-  if (!$('#main') || shell.who !== `${D.me.id}/${D.me.role}/${D.me.name}`) shell();
+  if (!$('#main') || shell.who !== whoKey()) shell();
   for (const a of $$('[data-nav]')) { const on = a.dataset.nav === page; a.classList.toggle('pf-m-current', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }
   document.title = pageOf(page)[1] + ' · 宝德机电库存管理';
   const bar = $('.pf-v6-c-toolbar__expandable-content.pf-m-expanded')?.id;
@@ -365,6 +366,7 @@ const VIEW = {
     const on = D.me.otp;
     if (!mine) queueMicrotask(loadMine); if (!passkeys) queueMicrotask(loadKeys);
     return head(`${esc(D.me.name)}，${ROLES[D.me.role]}${mine?.last ? `。上次登录：${stamp(mine.last.ts)}，${esc(mine.last.at)}。不是您的话，请马上改密码` : ''}`, '') + (D.me.role === 'sales' && !on ? section(alertBox('warning', '建议开启动态码', '您能看到客户和价格。开了动态码，别人就算知道密码也登录不了。')) : '') + section(grid([
+      avatarCard(),
       card('密码', '<p>改密码后，其他手机和电脑上会自动退出。</p>', btn('改密码', 'pass')),
       card('动态码', stack(on ? status('已开启', 'success') : label('没有开启'), '开启后，登录时除了密码，还要填手机上显示的 6 位数字。'), on ? btn('换手机', 'otp-on') + (D.me.role === 'admin' ? '' : ' ' + btn('关闭动态码', 'otp-off', { kind: 'link' })) : btn('开启动态码', 'otp-on')),
       keyCard(),
@@ -374,7 +376,7 @@ const VIEW = {
   users() {
     if (!users) queueMicrotask(loadUsers);
     return head('员工从首页登录，管理员从 /admin 登录。', actions([btn('新增账号', 'user-new', { kind: 'primary' })])) + section(table('账号', [
-      { t: '用户名', c: u => `${link(u.name, 'user', { id: u.id })}${u.id === D.me.id ? small('就是您') : ''}` },
+      { t: '用户名', c: u => `<div class="pf-v6-l-flex pf-m-align-items-center pf-m-space-items-sm pf-m-nowrap"><div class="pf-v6-l-flex__item">${avatar(u, 'md')}</div><div class="pf-v6-l-flex__item">${link(u.name, 'user', { id: u.id })}${u.id === D.me.id ? small('就是您') : ''}</div></div>` },
       { t: '权限', c: u => ROLES[u.role] || esc(u.role) },
       { t: '动态码', c: u => (u.otp ? status('已开启', 'success') : '没有开启') },
       { t: '状态', c: u => (u.off ? label('已停用') : label('在用', 'green')) },
@@ -709,7 +711,7 @@ const MENUS = {
 const top1 = () => layers.at(-1);
 const user = b => users.find(u => u.id === Number(b.dataset.id));
 const ACT = {
-  reload: () => location.reload(), theme(b) { setTheme(b.dataset.k, b.dataset.v); for (const x of $$('button', b.closest('.pf-v6-c-toggle-group'))) { x.classList.toggle('pf-m-selected', x === b); x.setAttribute('aria-pressed', x === b); } }, skip: () => $('#main').focus(),
+  reload: () => location.reload(), theme(b) { setTheme(b.dataset.k, b.dataset.v); pressed(b); }, skip: () => $('#main').focus(),
   menu: () => setNav($('.pf-v6-c-page__sidebar').inert),
   go: b => { location.hash = b.dataset.to; },
   logout: () => (countDirty() ? confirmBox('退出登录？', '还没提交的盘点数字会丢掉。', '退出', logout) : logout()),

@@ -131,7 +131,16 @@ export const schema = [['auth-1', [
   `CREATE TABLE passkeys(id TEXT PRIMARY KEY, user INTEGER NOT NULL REFERENCES users(id), host TEXT NOT NULL, alg INTEGER NOT NULL, pub TEXT NOT NULL, count INTEGER NOT NULL, name TEXT NOT NULL, made INTEGER NOT NULL, used INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID`,
   `CREATE INDEX passkeys_user ON passkeys(user)`,
   `CREATE TABLE used_tests(hash TEXT PRIMARY KEY, exp INTEGER NOT NULL) WITHOUT ROWID`,
-]]];
+]], ['auth-6', [`ALTER TABLE users ADD COLUMN avatar TEXT NOT NULL DEFAULT ''`]]];
+
+// 头像只收三种：空的（自动）、t:颜色:一两个字、缩小过的小图。图片看开头几个字节对不对，不收 SVG
+const AV = { jpeg: [255, 216, 255], png: [137, 80, 78, 71], webp: [82, 73, 70, 70] }, AV_COLOR = ['gray', 'red', 'orangered', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple'];
+function avatarOf(v) {
+  if (v === '') return v; const bad = () => new Bad('这个头像用不了，请换一个'); if (typeof v !== 'string' || v.length > 16000) throw bad();
+  const t = /^t:([a-z]+):(.+)$/u.exec(v); if (t) { if (!AV_COLOR.includes(t[1]) || [...t[2]].length > 2 || text(t[2], '文字', 8) !== t[2]) throw bad(); return v; }
+  const m = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(v); if (!m) throw bad(); let b; try { b = Uint8Array.fromBase64(m[2]); } catch { throw bad(); }
+  if (!AV[m[1]].every((x, i) => b[i] === x) || (m[1] === 'webp' && String.fromCharCode(...b.slice(8, 12)) !== 'WEBP')) throw bad(); return v;
+}
 
 // 退出所有设备，常用设备的记号和通行密钥也收回
 const kick = (d, id) => [d.q('DELETE FROM passkeys WHERE user=?', id), d.q('DELETE FROM sessions WHERE user=?', id), d.q('DELETE FROM devices WHERE user=?', id)];
@@ -256,6 +265,7 @@ export const routes = {
   }, { sure: true }],
   // 没换初始密码、没开动态码时，别的接口都不给，页面靠这个知道该做哪一步
   'GET /api/me': ['', async ({ d, me }) => { const u = await d.one('SELECT prev_ts, prev_at FROM users WHERE id=?', me.id); return { id: me.id, name: me.name, role: me.role, otp: me.otp, must: me.must, last: u.prev_ts ? { ts: u.prev_ts, at: u.prev_at } : null }; }],
+  'POST /api/avatar': ['stock', async ({ d, b, me }) => { await d.run('UPDATE users SET avatar=? WHERE id=?', avatarOf(b.avatar), me.id); return {}; }],
   // 做要紧的事以前确认是本人，10 分钟内有效。刚登录的不用再确认
   'POST /api/confirm': ['', async c => { await checkMine(c, c.b.pass, 'pass', myOtp(c.b)); await c.d.run('UPDATE sessions SET sure=? WHERE hash=?', Date.now(), await sha(tokenOf(c.req))); return {}; }],
   'POST /api/logout': ['', async ({ req, d, headers }) => { await d.run('DELETE FROM sessions WHERE hash=?', await sha(tokenOf(req))); headers.append('Set-Cookie', setCookie('', 0)); return {}; }],
@@ -276,7 +286,7 @@ export const routes = {
     await d.batch([d.q('UPDATE users SET otp=otp_new,otp_new=NULL,otp_step=? WHERE id=?', step, me.id), d.q('DELETE FROM sessions WHERE user=? AND hash<>?', me.id, await sha(tokenOf(req))), audit(d, c.by, '开启动态码')]); return {};
   }],
   'POST /api/otp/off': ['', async c => { if (c.me.role === 'admin') throw new Bad('管理员不能关掉动态码。换手机请点“换手机”', 409); await checkMine(c, c.b.pass, 'pass', myOtp(c.b)); await c.d.batch([c.d.q('UPDATE users SET otp=NULL,otp_new=NULL WHERE id=?', c.me.id), audit(c.d, c.by, '关闭动态码')]); return {}; }],
-  'GET /api/users': ['admin', async ({ d }) => ({ users: (await d.all('SELECT id,name,role,off,otp IS NOT NULL otp FROM users ORDER BY id')).map(u => ({ ...u, off: !!u.off, otp: !!u.otp })) })],
+  'GET /api/users': ['admin', async ({ d }) => ({ users: (await d.all('SELECT id,name,role,off,otp IS NOT NULL otp,avatar FROM users ORDER BY id')).map(u => ({ ...u, off: !!u.off, otp: !!u.otp })) })],
   'POST /api/user': ['admin', async c => {
     const { keys, d, b, me } = c, role = String(b.role); if (!Object.hasOwn(CAPS, role)) throw new Bad('请选择权限', 400, { field: 'role' });
     if (b.id == null) {
