@@ -9,7 +9,7 @@ const noteNew = () => (NOTE.rows || []).filter(r => !r.read);
 
 function bell() {
   const list = noteNew(), n = list.length, open = !!$('#notices.pf-m-expanded');
-  return `<button type="button" class="${B} ${!n ? 'pf-m-read' : list.some(r => r.level === 'danger') ? 'pf-m-attention' : 'pf-m-unread'} pf-m-stateful ${open ? 'pf-m-clicked' : ''}" data-act="notes" aria-expanded="${open}" aria-label="${n ? `通知，${n} 条没看` : '通知'}"><span class="${B}__icon pf-m-start">${icon('bell')}</span>${n ? `<span class="${B}__text">${n > 99 ? '99+' : n}</span>` : ''}</button>`;
+  return `<button type="button" class="${B} ${!n ? 'pf-m-plain' : `pf-m-stateful ${list.some(r => r.level === 'danger') ? 'pf-m-attention' : 'pf-m-unread'}`} ${open ? 'pf-m-clicked' : ''}" data-act="notes" aria-expanded="${open}" aria-label="${n ? `通知，${n} 条没看` : '通知'}"><span class="${B}__icon ${n ? 'pf-m-start' : ''}">${icon('bell')}</span>${n ? `<span class="${B}__text">${n > 99 ? '99+' : n}</span>` : ''}</button>`;
 }
 function noteItem(r) {
   return `<li class="pf-v6-c-notification-drawer__list-item pf-m-hoverable pf-m-${r.level} ${r.read ? 'pf-m-read' : ''}" tabindex="0" data-act="note" data-id="${esc(r.id)}"><div class="pf-v6-c-notification-drawer__list-item-header"><span class="pf-v6-c-notification-drawer__list-item-header-icon">${icon(r.level)}</span><h2 class="pf-v6-c-notification-drawer__list-item-header-title"><span class="pf-v6-screen-reader">${r.read ? '已看过，' : '没看过，'}${NOTE_SAY[r.level]}</span>${esc(r.title)}</h2></div>${r.read ? '' : `<div class="pf-v6-c-notification-drawer__list-item-action">${kebab(`note:${encodeURIComponent(r.id)}`, `${r.title} 的操作`)}</div>`}<div class="pf-v6-c-notification-drawer__list-item-description">${esc(r.text)}</div></li>`;

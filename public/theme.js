@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-only
-// 跟随系统深浅色，按钮选过就记住。放在 head 里先跑，避免打开时闪一下
+// 跟随系统深浅色，选过就记住。放在 head 里先跑，避免打开时闪一下
 'use strict';
 (() => {
   const system = matchMedia('(prefers-color-scheme: dark)');
@@ -13,9 +13,11 @@
   apply();
   system.addEventListener('change', apply);
   window.isDark = isDark;
-  window.flipTheme = () => {
-    saved = isDark() ? 'light' : 'dark';
-    try { localStorage.theme = saved; } catch { /* 同上 */ }
+  window.themeNow = () => saved || '';
+  // light、dark，空的就是跟随系统
+  window.setTheme = v => {
+    saved = v || null;
+    try { if (v) localStorage.theme = v; else localStorage.removeItem('theme'); } catch { /* 同上 */ }
     apply();
   };
 })();
