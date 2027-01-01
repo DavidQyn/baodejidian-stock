@@ -56,11 +56,12 @@ const cookieOf = (req, name) => (new RegExp(`(?:^|;\\s*)${name}=([\\w-]{43})(?:;
 const DEVICE = '__Host-kucun-dev', DEVICE_AGE = 90 * 24 * HOUR;
 // 多久没动就要重新登录
 const IDLE = { admin: HOUR / 2, sales: 8 * HOUR }, SURE = 10 * 60e3;
-async function begin(c, user) {
+// sure：上次确认过是本人的时间。从别的登录换来的要照抄，不能算刚确认过
+async function begin(c, user, sure = Date.now()) {
   const a = address(c.ip), token = b64u(rand(32)), age = user.role === 'admin' ? 12 * HOUR : 14 * 24 * HOUR;
   await c.d.batch([
     c.d.q('DELETE FROM sessions WHERE exp<?', Date.now()),
-    c.d.q('INSERT INTO sessions(hash,user,exp,sure,seen,made,ip4,ip6,place,agent) VALUES(?,?,?,?,?,?,?,?,?,?)', await sha(token), user.id, Date.now() + age, Date.now(), Date.now(), Date.now(), a.ip4, a.ip6, c.by.place || '', c.by.agent || ''),
+    c.d.q('INSERT INTO sessions(hash,user,exp,sure,seen,made,ip4,ip6,place,agent) VALUES(?,?,?,?,?,?,?,?,?,?)', await sha(token), user.id, Date.now() + age, sure, Date.now(), Date.now(), a.ip4, a.ip6, c.by.place || '', c.by.agent || ''),
   ]);
   c.headers.append('Set-Cookie', setCookie(token, age / 1000));
 }
@@ -176,8 +177,8 @@ async function remember(c, id, mark) {
   return [c.d.q('DELETE FROM devices WHERE exp<?', now), c.d.q('INSERT INTO devices(hash,user,exp) VALUES(?,?,?) ON CONFLICT(hash,user) DO UPDATE SET exp=excluded.exp', await sha(t), id, now + DEVICE_AGE)];
 }
 // 都核对过了，正式登录。dev 是这台设备以前的记号，没有就是新设备
-async function enter(c, u, who, dev, mark, how = '') {
-  const { d, by, ip } = c, now = Date.now(), at = [by.place, ip].filter(Boolean).join(' '); await begin(c, u);
+async function enter(c, u, who, dev, mark, how = '', sure) {
+  const { d, by, ip } = c, now = Date.now(), at = [by.place, ip].filter(Boolean).join(' '); await begin(c, u, sure);
   const st = [d.q('UPDATE users SET prev_ts=last_ts, prev_at=last_at, last_ts=?, last_at=? WHERE id=?', now, at, u.id), audit(d, who, '登录', [how, dev ? '' : '新设备'].filter(Boolean).join('，'))];
   if (!dev || dev.exp < now + DEVICE_AGE / 2) st.push(...await remember(c, u.id, mark), d.q('DELETE FROM alerts WHERE ts<?', now - 30 * DAY));
   await d.batch(st);
@@ -185,7 +186,7 @@ async function enter(c, u, who, dev, mark, how = '') {
 const deviceOf = async (d, mark, id) => (mark ? d.one('SELECT exp FROM devices WHERE hash=? AND user=? AND exp>?', await sha(mark), id, Date.now()) : null);
 
 // 给别的登录方式用（桌面版）：来源没被封，就照平常一样登录、记录
-export async function enterAs(c, u, how) { await notBlocked(c); const mark = cookieOf(c.req, DEVICE); await enter(c, u, { ...c.by, name: u.name }, await deviceOf(c.d, mark, u.id), mark, how); }
+export async function enterAs(c, u, how, sure) { await notBlocked(c); const mark = cookieOf(c.req, DEVICE); await enter(c, u, { ...c.by, name: u.name }, await deviceOf(c.d, mark, u.id), mark, how, sure); }
 export { SURE };
 export const sessionOf = req => sha(tokenOf(req) || '');
 

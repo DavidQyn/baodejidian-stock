@@ -33,6 +33,13 @@ test('过期、又点了一次、允许它的浏览器退出了、账号停用�
   const again = new Client(); assert.equal((await again.login('staff', PASS, 'staff')).s, 200); p = pair(); code = await allow(again, p); await again.ok('/api/logout', {}); assert.equal((await login(code, p.verifier)).s, 401);
   p = pair(); code = await allow(viewer, p); sql("UPDATE users SET off=1 WHERE name='viewer' RETURNING 1"); assert.equal((await login(code, p.verifier)).s, 401);
 });
+test('换来的登录不算刚确认过本人，绕几圈也一样', async () => {
+  const old = Date.now() - 3 * 3600e3, sure = id => sql('SELECT sure FROM sessions WHERE user=(SELECT id FROM users WHERE name=?) ORDER BY rowid DESC LIMIT 1', id)[0].sure; let p = pair();
+  sql("UPDATE sessions SET sure=? WHERE user=(SELECT id FROM users WHERE name='staff') RETURNING 1", old); let r = await login(await allow(staff, p), p.verifier); assert.equal(r.s, 200); assert.equal(sure('staff'), old);
+  const k = await r.c.post('/api/passkey/new', {}); assert.equal(k.s, 403, JSON.stringify(k.o)); assert.equal(k.o.need, 'sure');
+  const was = Date.now() - 5 * 60e3; sql("UPDATE sessions SET sure=? WHERE user=(SELECT id FROM users WHERE name='老板') RETURNING 1", was); let c = admin;
+  for (let i = 0; i < 3; i++) { p = pair(); r = await login(await allow(c, p), p.verifier); assert.equal(r.s, 200); assert.equal(sure('老板'), was); c = r.c; }
+});
 test('没登录、别的网站、网址不对，不能允许；管理员要刚确认过本人；没换初始密码的不行', async () => {
   const p = pair(); assert.equal((await new Client().post('/api/app/allow', { proof: p.proof })).s, 401); assert.equal((await staff.post('/api/app/allow', { proof: p.proof }, { Origin: 'https://evil.example' })).s, 403);
   for (const proof of [undefined, '', p.proof.toUpperCase(), p.proof + '0', [p.proof]]) assert.equal((await staff.post('/api/app/allow', { proof })).s, 400, String(proof));

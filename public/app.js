@@ -332,6 +332,10 @@ const itemCols = () => [
   { t: '所属客户', c: i => esc(i.owner) },
   ...(can(2) ? [{ say: '操作', td: 'pf-v6-c-table__action', c: i => kebab(`row:${i.id}`, `${i.name} 的操作`) }] : []),
 ];
+// 手机上一种物料两行：名称和数量，状态和库位。别的点进去看
+const phone = matchMedia('(max-width: 47.99rem)');
+const itemList = rows => { const X = 'pf-v6-c-data-list', F = 'pf-v6-l-flex', two = (a, b) => `<div class="${F} pf-m-justify-content-space-between pf-m-align-items-center pf-m-nowrap pf-m-column-gap-md"><div class="${F}__item pf-m-flex-1 item-cut">${a}</div><div class="${F}__item pf-v6-u-text-nowrap">${b}</div></div>`;
+  return `<ul class="${X} pf-m-compact item-list" role="list" aria-label="库存">${rows.map(i => `<li class="${X}__item pf-m-clickable" data-act="item" data-id="${i.id}"><div class="${X}__item-row"><div class="${X}__item-content"><div class="${X}__cell">${two(link(i.name, 'item', { id: i.id }), `<strong>${amount(i.qty, i.unit)}</strong>`)}${two(stLabel(i), i.loc ? `<span class="pf-v6-u-text-color-subtle">${esc(i.loc)}</span>` : '')}</div></div></div></li>`).join('')}</ul>`; };
 const docCell = m => `<span class="${m.voided_by ? 'voided' : ''}">${btn(m.no, 'doc', { kind: 'link inline', cls: 'pf-v6-u-text-nowrap', data: { no: m.no } })}</span>${small(esc(m.date))}`;
 const typeCell = m => `${label(m.kind, COLOR[m.type])}${m.voided_by ? ' ' + label('已冲销') : ''}`;
 const about = m => esc([m.party, m.ref, m.batch && '批次 ' + m.batch, m.person, m.note, m.void_no && '冲销 ' + m.void_no].filter(Boolean).join('，'));
@@ -395,7 +399,7 @@ const VIEW = {
   },
 };
 const TABLE = {
-  items() { const r = ROWS.items(); return table('库存', itemCols(), slice(r, LIST.items), { list: 'items', state: LIST.items, grid: 'lg', none: noMatch('items') }) + pager('items', LIST.items, r.length, true); },
+  items() { const r = ROWS.items(), now = slice(r, LIST.items); return (phone.matches && r.length ? itemList(now) : table('库存', itemCols(), now, { list: 'items', state: LIST.items, grid: 'lg', none: noMatch('items') })) + pager('items', LIST.items, r.length, true); },
   count() {
     const r = ROWS.count(), s = { list: 'count', state: LIST.count, none: noMatch('count') };
     return table('盘点', [
@@ -872,7 +876,7 @@ function route() {
   if (to === page && id === subId) return; page = to; subId = id; if (to === 'moves') M.rows = null; if (to === 'users') users = null; if (to === 'audit') { audit = null; auditQ = ''; }
   draw(); const M0 = $('#main'); M0.classList.remove('turn'); void M0.offsetWidth; M0.classList.add('turn'); clearTimeout(route.t); route.t = setTimeout(() => M0.classList.remove('turn'), 600); M0.scrollTop = 0; $('#main').focus({ preventScroll: true });
 }
-addEventListener('hashchange', route); addEventListener('popstate', () => { if (!D) start(); });
+phone.addEventListener('change', () => { if (D && page === 'items') draw(); }); addEventListener('hashchange', route); addEventListener('popstate', () => { if (!D) start(); });
 // 别人改了库存，这里也跟上。正在填东西、开着弹窗或菜单时不打断
 const typing = () => /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName);
 async function refresh() {

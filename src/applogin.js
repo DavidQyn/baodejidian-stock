@@ -24,7 +24,7 @@ export const routes = {
     const { d, b } = c, no = () => new Bad('这次快速登录过期了，请再点一次“快速登录”', 401); if (!is(KEY, b.code) || !is(KEY, b.verifier)) throw no();
     const hash = await sha(b.code); if (!await d.one('SELECT 1 x FROM app_codes WHERE hash=?', hash)) throw no(); // 乱试的不写数据库
     const r = await d.one('DELETE FROM app_codes WHERE hash=? RETURNING proof, user, session, exp', hash); if (!r || r.exp < Date.now() || r.proof !== await sha(b.verifier)) throw no();
-    const u = await d.one('SELECT u.* FROM users u JOIN sessions s ON s.user=u.id WHERE u.id=? AND u.off=0 AND s.hash=? AND s.exp>?', r.user, r.session, Date.now()); if (!u) throw no();
-    await enterAs(c, u, '桌面版，在浏览器里允许的'); return {};
+    const u = await d.one('SELECT u.*, s.sure FROM users u JOIN sessions s ON s.user=u.id WHERE u.id=? AND u.off=0 AND s.hash=? AND s.exp>?', r.user, r.session, Date.now()); if (!u) throw no();
+    await enterAs(c, u, '桌面版，在浏览器里允许的', u.sure); return {};
   }],
 };

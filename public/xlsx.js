@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // 在浏览器里读 .xlsx：它是一个压缩包，里面是 XML。只取每格的值，不算公式、不看图片和宏，文件不上传
 'use strict';
-const XL_MAX = 6e7; // 解开后最多这么大，防止小文件解出几个 G
+// 解开后最多多大、多少个标签、多少行，防止很小的文件把页面卡死。真的表一般不到 1 MB
+const XL_MAX = 2e7, XL_TAGS = 1e6, XL_ROWS = 10000, XL_TEXT = 500;
 async function unzip(buf) {
   const v = new DataView(buf), u8 = new Uint8Array(buf), bad = () => new Error('这个文件打不开，请确认是 .xlsx 文件，没有加密码'); let e = buf.byteLength - 22;
   while (e >= 0 && v.getUint32(e, true) !== 0x06054b50) e--; if (e < 0) throw bad();
@@ -18,11 +19,13 @@ async function unzip(buf) {
   }
   return out;
 }
+const readXlsx = async buf => { try { return await xlRead(buf); } catch (e) { throw /[\u4e00-\u9fff]/.test(e.message) ? e : new Error('这个文件读不了，请在 Excel 里另存一份再试'); } };
 // 返回 [{ name 分表名, rows: [[值]] }]，行号从 0 开始，空格子是 undefined；数字是数字，别的是文字
-async function readXlsx(buf) {
+async function xlRead(buf) {
   if (!globalThis.DecompressionStream) throw new Error('这个浏览器太旧，读不了 Excel，请先更新浏览器');
-  const zip = await unzip(buf), xml = async f => {
+  let tags = 0, lines = 0; const zip = await unzip(buf), xml = async f => {
     const s = await zip.get(f)?.(); if (s === undefined) return null; if (/<!DOCTYPE/i.test(s)) throw new Error('这个文件里有不该有的内容，没有读');
+    for (let i = -1; (i = s.indexOf('<', i + 1)) >= 0;) if (++tags > XL_TAGS) throw new Error('这个文件太大了');
     const x = new DOMParser().parseFromString(s, 'application/xml'); if (x.getElementsByTagName('parsererror').length) throw new Error('这个文件坏了，请在 Excel 里另存一份再试'); return x;
   };
   const all = (x, t) => [...x.getElementsByTagNameNS('*', t)], words = x => all(x, 't').filter(t => t.parentNode.localName !== 'rPh').map(t => t.textContent).join('');
@@ -33,14 +36,14 @@ async function readXlsx(buf) {
     const rid = [...s.attributes].find(a => a.localName === 'id' && a.prefix)?.value, t = to.get(rid), x = t && await xml(t.startsWith('/') ? t.slice(1) : 'xl/' + t), rows = []; if (!x) continue;
     let r = -1;
     for (const row of all(x, 'row')) {
-      r = row.hasAttribute('r') ? Number(row.getAttribute('r')) - 1 : r + 1; if (!(r >= 0 && r < 20000)) continue; const cells = rows[r] = []; let c = -1;
+      r = row.hasAttribute('r') ? Number(row.getAttribute('r')) - 1 : r + 1; if (!(r >= 0 && r < 20000)) continue; if (row.firstElementChild && ++lines > XL_ROWS) throw new Error(`行数太多了，一次最多 ${XL_ROWS} 行`); const cells = rows[r] = []; let c = -1;
       for (const k of row.children) {
         const a = /^[A-Z]+/.exec(k.getAttribute('r') || ''); c = a ? [...a[0]].reduce((n, h) => n * 26 + h.charCodeAt(0) - 64, 0) - 1 : c + 1; if (c > 200) continue;
         const type = k.getAttribute('t'), val = [...k.children].find(z => z.localName === 'v')?.textContent, v = type === 'inlineStr' ? words(k) : val === undefined ? undefined : type === 's' ? shared[Number(val)] : !type || type === 'n' ? Number(val) : val;
-        if (v !== undefined && v !== '') cells[c] = v;
+        if (v !== undefined && v !== '') cells[c] = typeof v === 'string' ? v.slice(0, XL_TEXT) : v;
       }
     }
-    out.push({ name: s.getAttribute('name') || '', rows, old });
+    out.push({ name: (s.getAttribute('name') || '').slice(0, 60), rows, old });
   }
   return out;
 }
