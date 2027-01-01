@@ -33,7 +33,7 @@ const para = (v, label, max, field) => {
   if (!s) throw new Bad(`请填写${label}`, 400, { field }); if (s.length > max) throw new Bad(`${label}太长，最多 ${max} 个字`, 400, { field }); return s;
 };
 const same = t => t.pay === SAMPLE.pay && t.terms === SAMPLE.terms;
-async function settings(d, env) {
+export async function settings(d, env) {
   const r = Object.fromEntries((await d.all("SELECT k,v FROM meta WHERE k IN ('paper_company','paper_terms')")).map(x => [x.k, x.v]));
   const t = r.paper_terms ? JSON.parse(r.paper_terms) : { ...SAMPLE, ok: false }, c = r.paper_company ? JSON.parse(await open(env, 'meta.paper_company', r.paper_company, '')) : {};
   return { company: Object.fromEntries(Object.keys(COMPANY).map(k => [k, c[k] || ''])), pay: t.pay, terms: t.terms, sample: !t.ok || same(t) };

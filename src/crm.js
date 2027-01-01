@@ -128,8 +128,8 @@ export const routes = {
   'GET /api/enquiry': ['crm', async ({ d, env, url, me }) => {
     const id = intId(url.searchParams.get('id')), [e] = await enquiryRows(d, me, 'e.id=?', id); if (!e) throw new Bad('找不到这条询价', 404);
     const raw = await d.one('SELECT detail_x, rev, key FROM enquiries WHERE id=?', id);
-    const [detail, customer, follows, drawings, space, orders] = await Promise.all([open(env, 'enquiries.detail', raw.detail_x, raw.key), readCustomer(d, env, e.customer), followRows(d, env, 'f.enquiry=?', id), drawingRows(d, env, 'w.enquiry=?', id), usage(d), has(me, 'order') ? d.all('SELECT id, no, status FROM orders WHERE enquiry=? ORDER BY id', id) : []]);
-    return { ...e, detail, rev: raw.rev, contact: customer.contact, phone: customer.phone, customer_off: customer.off, follows: follows.rows, more: follows.more, drawings, space, orders };
+    const [detail, customer, follows, drawings, space, orders, quotes] = await Promise.all([open(env, 'enquiries.detail', raw.detail_x, raw.key), readCustomer(d, env, e.customer), followRows(d, env, 'f.enquiry=?', id), drawingRows(d, env, 'w.enquiry=?', id), usage(d), has(me, 'order') ? d.all('SELECT id, no, status FROM orders WHERE enquiry=? ORDER BY id', id) : [], has(me, 'money') ? d.all('SELECT id, no, status FROM quotes WHERE enquiry=? ORDER BY id', id) : []]);
+    return { ...e, detail, rev: raw.rev, contact: customer.contact, phone: customer.phone, customer_off: customer.off, follows: follows.rows, more: follows.more, drawings, space, orders, quotes };
   }],
   'POST /api/enquiry': ['crm', async ({ d, env, b, me }) => {
     const title = text(b.title, '询价内容', 100, true, 'title'), due = day(b.due, '报价期限', { future: true, empty: true, field: 'due' }), next = day(b.next, '下次跟进', { future: true, empty: true, field: 'next' });

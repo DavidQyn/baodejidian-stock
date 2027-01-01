@@ -5,7 +5,7 @@ import { Bad, has } from './lib.js';
 export const schema = [['notices-1', [`CREATE TABLE notice_read(user INTEGER NOT NULL REFERENCES users(id), id TEXT NOT NULL, ts INTEGER NOT NULL, PRIMARY KEY(user, id))`]]];
 
 // 点开后去哪一页，就按那一页要的权限来给。这里没写的页面一律不给
-const NEED = { items: 'stock', moves: 'stock', count: 'stock', me: 'stock', orders: 'order', customers: 'crm', enquiries: 'crm', papers: 'paper', users: 'admin', cats: 'admin', audit: 'admin', backup: 'admin' };
+const NEED = { items: 'stock', moves: 'stock', count: 'stock', me: 'stock', orders: 'order', customers: 'crm', enquiries: 'crm', papers: 'paper', quotes: 'money', users: 'admin', cats: 'admin', audit: 'admin', backup: 'admin' };
 const LEVELS = ['danger', 'warning', 'info'], MAX = 60; // 每个模块最多给这么多条
 const cut = (v, n) => String(v ?? '').slice(0, n);
 

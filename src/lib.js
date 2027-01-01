@@ -67,6 +67,8 @@ export const audit = (d, who, act, detail = '') => d.q('INSERT INTO audit(ts,use
 export const alarm = (d, kind, user, name = '', note = '') => d.q('INSERT INTO alerts(kind,user,day,ts,name,note) VALUES(?,?,?,?,?,?) ON CONFLICT DO NOTHING', kind, user, today(), Date.now(), name, note);
 // 单号：前缀 + 日期 + 三位流水，在数据库里算，几个人同时开单也不会重号
 export const NO = (table, col = 'no') => `(SELECT ? || printf('%03d', COALESCE(MAX(CAST(substr(${col}, 12) AS INTEGER)), 0) + 1) FROM ${table} WHERE ${col} LIKE ? || '%')`;
+// 某种物料被进行中的订单预留、还没领走的数量（表在 quotes.js）
+export const HELD = item => `(SELECT COALESCE(SUM(MAX(h.qty-h.used,0)),0) FROM holds h JOIN orders o ON o.id=h.ord WHERE h.item=${item} AND o.status='open')`;
 export const noPrefix = (two, date) => two + date.replaceAll('-', '') + '-';
 
 /* ---------- 导出 CSV：在数据库里拼好，后台不用逐行算 ---------- */

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // 物料、入库、出库、盘点、冲销。库存规则写在数据库触发器里，几个人同时操作也不会算错
 import { VERSION } from './versions.js';
-import { Bad, NO, audit, csvNum, csvText, day, download, intId, isDay, isErr, keyOf, like, list, milli, noPrefix, streamText, text, today } from './lib.js';
+import { Bad, HELD, NO, audit, csvNum, csvText, day, download, intId, isDay, isErr, keyOf, like, list, milli, noPrefix, streamText, text, today } from './lib.js';
 
 const KINDS = { in: ['采购入库', '客户来料', '完工入库', '生产退料', '其他入库'], out: ['生产领料', '成品发货', '退客户料', '报废', '其他出库'] };
 const PREFIX = { in: 'RK', out: 'CK', count: 'PD', void: 'CX' };
@@ -29,7 +29,7 @@ export const schema = [['stock-1', [
 // 备份时按这个顺序存，恢复时也按这个顺序写
 export const tables = ['items', 'docs', 'lines'];
 
-const itemOut = r => ({ ...r, min: r.min / 1000, qty: r.qty / 1000, off: !!r.off, demo: !!r.demo });
+const itemOut = r => ({ ...r, min: r.min / 1000, qty: r.qty / 1000, held: (r.held || 0) / 1000, off: !!r.off, demo: !!r.demo });
 const readItem = b => ({
   code: text(b.code, '编码', 40, true, 'code'), name: text(b.name, '名称', 80, true, 'name'), spec: text(b.spec, '规格', 120, false, 'spec'), cat: text(b.cat, '类别', 20, false, 'cat'), unit: text(b.unit, '单位', 10, true, 'unit'),
   owner: text(b.owner, '所属客户', 60, false, 'owner'), loc: text(b.loc, '库位', 40, false, 'loc'), min: milli(b.min || 0, '安全库存', { zero: true, field: 'min' }), note: text(b.note, '备注', 300, false, 'note'),
@@ -98,7 +98,7 @@ export const routes = {
     // v 和上次一样，说明谁都没改过，不用再读一遍
     const t = today(), v = [rev, t, me.role, me.otp ? 1 : 0, me.passkey ? 1 : 0].join('.'); if (url.searchParams.get('v') === v) return { same: true };
     const cnt = `SELECT count(*) n FROM docs d WHERE d.type=? AND d.date=? AND NOT EXISTS(SELECT 1 FROM docs v WHERE v.void_of=d.id)`;
-    const [items, a, b, recent, c] = await d.batch([d.q('SELECT * FROM items ORDER BY code'), d.q(cnt, 'in', t), d.q(cnt, 'out', t), d.q(MOVES + ' ORDER BY l.id DESC LIMIT 8'), d.q("SELECT v FROM meta WHERE k='cats'")]);
+    const [items, a, b, recent, c] = await d.batch([d.q(`SELECT items.*, ${HELD('items.id')} held FROM items ORDER BY code`), d.q(cnt, 'in', t), d.q(cnt, 'out', t), d.q(MOVES + ' ORDER BY l.id DESC LIMIT 8'), d.q("SELECT v FROM meta WHERE k='cats'")]);
     const rows = items.results.map(itemOut);
     return { v, version: VERSION, me: { id: me.id, name: me.name, role: me.role, otp: me.otp, passkey: me.passkey, caps: me.caps }, today: t, kinds: KINDS, cats: c.results[0] ? JSON.parse(c.results[0].v) : CATS, items: rows, demo: rows.some(i => i.demo), inToday: a.results[0].n, outToday: b.results[0].n, recent: recent.results.map(moveOut) };
   }],
