@@ -293,7 +293,7 @@ const FILTERS = { // 每个列表有哪些筛选
   moves: () => [{ key: 'type', t: '类型', options: [['', '全部类型'], ...Object.entries(TYPES)] }],
   audit: () => [{ key: 'when', t: '时间', options: [['', '全部时间'], ['1', '今天'], ['7', '最近 7 天'], ['30', '最近 30 天']] },
     { key: 'who', t: '账号', options: [['', '全部账号'], ...(users || []).map(u => [u.name, u.name])] },
-    { key: 'act', t: '做了什么', options: [['', '全部'], ['login', '登录'], ['fail', '登录失败'], ['key', '密码和通行密钥'], ['user', '账号和权限'], ['ask', '申请和批准'], ['data', '备份、导入和导出'], ['other', '别的']] },
+    { key: 'act', t: '做了什么', options: [['', '全部'], ['login', '登录'], ['fail', '登录失败'], ['key', '密码和通行密钥'], ['user', '账号和权限'], ['ask', '申请和批准'], ['ai', 'AI 连接和查询'], ['data', '备份、导入和导出'], ['other', '别的']] },
     { key: 'dev', t: '设备', options: [['', '全部设备'], ['iPhone', 'iPhone'], ['iPad', 'iPad'], ['Android', '安卓'], ['Windows', 'Windows'], ['Mac', 'Mac'], ['app', '桌面版'], ['none', '未记录']] }],
 };
 const orderOf = s => (s.dir < 0 ? '-' : '') + s.sort;

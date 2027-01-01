@@ -8,3 +8,6 @@
   Cross-Origin-Resource-Policy: same-origin
   X-Robots-Tag: noindex, nofollow
   Permissions-Policy: camera=(), microphone=(), geolocation=()
+# 允许 AI 连接的那一页是 Claude 弹出来的小窗口，断开关系的话，它收不到“好了”
+/oauth/authorize
+  ! Cross-Origin-Opener-Policy
