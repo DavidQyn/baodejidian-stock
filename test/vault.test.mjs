@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: AGPL-3.0-only
 // 主密钥、恢复码、加密内容：npm test
 import test from 'node:test';
 import assert from 'node:assert/strict';

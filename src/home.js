@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: AGPL-3.0-only
 // 总览页要的数字。物料种类、低库存、今天的单数页面从 /api/data 里已经有了，这里只补其他的
 import { has, today } from './lib.js';
 

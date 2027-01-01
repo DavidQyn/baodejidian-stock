@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: AGPL-3.0-only
 // 通行密钥：登记、登录、确认本人、删除，和各种假的都要挡住。认证器是用 node 自己算的
 import test from 'node:test';
 import assert from 'node:assert/strict';

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: AGPL-3.0-only
 // 通行密钥：用指纹、人脸或 PIN 登录。钥匙存在手机、电脑或密码管理器里，网站只有能核对签名的那一半
 'use strict';
 const HAS_KEY = !!(globalThis.PublicKeyCredential && navigator.credentials);

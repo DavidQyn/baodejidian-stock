@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: AGPL-3.0-only
 // 小二维码生成器：字节模式、M 级纠错、1 到 20 号版本，按 ISO/IEC 18004 自己写的，不联网
 'use strict';
 const qrSvg = (() => {

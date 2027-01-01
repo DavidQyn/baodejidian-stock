@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: AGPL-3.0-only
 // 密钥和加密。
 // 真正用来加密的是一把随机的根密钥（64 字节：前一半管登录，后一半管数据），存在 meta 表的 vault 里，用两把锁各包一份：
 //   main 用部署时设的 PEPPER 包，平常用；spare 用恢复码包，PEPPER 丢了、换系统、管理员忘了密码时用

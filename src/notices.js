@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: AGPL-3.0-only
 // 通知：把各个模块的 notices() 汇总起来，按权限给
 import { Bad, has } from './lib.js';
 

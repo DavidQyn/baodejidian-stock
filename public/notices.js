@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: AGPL-3.0-only
 // 右上角的通知。后台把各模块的通知汇总好，这里负责显示、标已读、来了新的提醒一声
 'use strict';
 const NOTE_KIND = { items: '库存', moves: '出入库', count: '盘点', orders: '订单', customers: '客户', enquiries: '询价', papers: '合同和送货单', me: '我的账号', users: '账号', cats: '类别', audit: '安全', backup: '备份', versions: '版本' };

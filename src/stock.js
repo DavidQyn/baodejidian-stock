@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: AGPL-3.0-only
 // 物料、入库、出库、盘点、冲销。库存规则写在数据库触发器里，几个人同时操作也不会算错
 import { VERSION } from './versions.js';
 import { Bad, NO, audit, csvNum, csvText, day, download, intId, isDay, isErr, keyOf, like, list, milli, noPrefix, streamText, text, today } from './lib.js';

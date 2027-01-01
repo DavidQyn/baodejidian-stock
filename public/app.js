@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: AGPL-3.0-only
 // 库存管理的页面逻辑。界面零件在 ui.js，接口约定在 API.md
 'use strict';
 
@@ -140,7 +140,7 @@ function loginShell(title, desc, body, band, foot) {
   $('#app').innerHTML = `<div class="pf-v6-c-login"><div class="pf-v6-c-login__container"><header class="pf-v6-c-login__header">${brand('2xl')}</header>
     <main class="pf-v6-c-login__main"><div class="pf-v6-c-login__main-header"><h1 class="pf-v6-c-title pf-m-3xl">${title}</h1><p class="pf-v6-c-login__main-header-desc">${esc(desc)}</p></div>
     <div class="pf-v6-c-login__main-body">${body}</div>${band ? `<div class="pf-v6-c-login__main-footer"><div class="pf-v6-c-login__main-footer-band">${band.map(x => `<p class="pf-v6-c-login__main-footer-band-item">${x}</p>`).join('')}</div></div>` : ''}</main>
-    <footer class="pf-v6-c-login__footer"><p>${foot}</p></footer></div></div>`;
+    <footer class="pf-v6-c-login__footer"><p>${foot}</p><p>${outLink(REPO, '源代码')}（AGPL-3.0）</p></footer></div></div>`;
   document.title = title + ' · 宝德机电库存管理';
 }
 const RECOVERY_FIELD = help => field('recovery', '恢复码', { need: 1, help, attrs: 'autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="60"' });

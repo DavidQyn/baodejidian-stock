@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: AGPL-3.0-only
 // 在线设备：谁在哪里登录着，按设备或按网络踢下线，还可以暂时不让一个网络登录
 import { Bad, audit, intId } from './lib.js';
 import { alive, network } from './auth.js';

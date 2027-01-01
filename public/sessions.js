@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: AGPL-3.0-only
 // 在线设备：看谁在哪里登录着，踢下线
 'use strict';
 const ON = { rows: null, blocks: [] };

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: AGPL-3.0-only
 // 各个模块共用的小工具：检查输入、权限、写数据库
 export class Bad extends Error { constructor(msg, code = 400, extra) { super(msg); this.code = code; this.extra = extra; } }
 

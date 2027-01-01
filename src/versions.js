@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: AGPL-3.0-only
 // 版本：在用的是跟着程序一起部署的 versions.json，最新的去 GitHub 的 main 上看
 import VERSIONS from '../public/versions.json' with { type: 'json' };
 

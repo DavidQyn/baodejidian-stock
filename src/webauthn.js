@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: AGPL-3.0-only
 // 通行密钥（WebAuthn）：只管核对浏览器交来的东西对不对，不碰数据库
 import { Bad } from './lib.js';
 import { mac, rand } from './vault.js';

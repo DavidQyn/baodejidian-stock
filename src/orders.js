@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: AGPL-3.0-only
 // 订单和生产进度
 import { Bad, NO, audit, cents, day, has, intId, isErr, keyOf, list, milli, noPrefix, text, today } from './lib.js';
 

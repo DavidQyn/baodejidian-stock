@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: AGPL-3.0-only
 // 自动备份：一段一段存、中途有人改就重来、能下载、能恢复
 import test from 'node:test';
 import assert from 'node:assert/strict';
