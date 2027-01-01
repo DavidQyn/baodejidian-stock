@@ -49,4 +49,8 @@
 - `GET /api/backups` → `{list: [{at, parts, size, by, until}]}`：云端的备份，`by` 是空的就是自动做的。没接上 KV 时有 `off:true`
 - `POST /api/backups` → `{more:true, parts}` 一次做一段，一直叫到返回 `{at, parts, size, by, until}`；`{changed:true}` 表示中途有人改过数据，要从头再来。定时任务（每天凌晨）走的是同一段代码
 - `GET /api/backups/part?at=&n=` → `{part, parts}`：一段一段取，拼起来就是备份文件。做和取都要先确认过是本人
+- `POST /api/avatar` `{avatar}`：改自己的头像。空的是自动生成；`t:颜色:一两个字`；或 `data:image/jpeg|png|webp;base64,…`，最长 16000 个字符
+- `GET /api/sessions`（管理员）→ `{sessions: [{id, name, role, ip4, ip6, place, agent, seen, made, me}], blocks: [{net, until, by, made}]}`
+- `POST /api/session/kick`：`{id, made}` 踢一台；`{ip, hours}` 踢整个网络，`hours` 是 0、24、168、720，大于 0 就同时不让这个网络登录。自己在的网络不能封
+- `POST /api/block/del` `{net}`：解封
 - `GET /api/versions`（管理员）→ `{list, newest}`：`list[0]` 是在用的版本，`newest` 是 GitHub 上最新的，查不到是 `null`

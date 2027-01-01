@@ -57,20 +57,28 @@ const DEVICE = '__Host-kucun-dev', DEVICE_AGE = 90 * 24 * HOUR;
 // 多久没动就要重新登录
 const IDLE = { admin: HOUR / 2, sales: 8 * HOUR }, SURE = 10 * 60e3;
 async function begin(c, user) {
-  const token = b64u(rand(32)), age = user.role === 'admin' ? 12 * HOUR : 14 * 24 * HOUR;
+  const a = address(c.ip), token = b64u(rand(32)), age = user.role === 'admin' ? 12 * HOUR : 14 * 24 * HOUR;
   await c.d.batch([
     c.d.q('DELETE FROM sessions WHERE exp<?', Date.now()),
-    c.d.q('INSERT INTO sessions(hash,user,exp,sure,seen) VALUES(?,?,?,?,?)', await sha(token), user.id, Date.now() + age, Date.now(), Date.now()),
+    c.d.q('INSERT INTO sessions(hash,user,exp,sure,seen,made,ip4,ip6,place,agent) VALUES(?,?,?,?,?,?,?,?,?,?)', await sha(token), user.id, Date.now() + age, Date.now(), Date.now(), Date.now(), a.ip4, a.ip6, c.by.place || '', (c.req.headers.get('User-Agent') || '').slice(0, 250)),
   ]);
   c.headers.append('Set-Cookie', setCookie(token, age / 1000));
 }
+// 多久没用就算退出了，各种账号不一样
+export const alive = now => `s.seen>CASE u.role ${Object.entries(IDLE).map(([k, v]) => `WHEN '${k}' THEN ${now - v}`).join(' ')} ELSE 0 END`;
+// 这次连接用的是哪种地址
+const ipOf = req => req.headers.get('CF-Connecting-IP') || '本机', address = ip => { const v4 = /^(?:::ffff:)?(\d+\.\d+\.\d+\.\d+)$/i.exec(ip); return { ip4: v4 ? v4[1] : '', ip6: !v4 && ip.includes(':') ? ip.toLowerCase() : '' }; };
+// 管理员封了的网络不能登录
+const notBlocked = async c => { if (await c.d.one('SELECT 1 x FROM blocks WHERE net=? AND until>?', network(c.ip), Date.now())) { throw new Bad('这个网络暂时不能登录，请找管理员', 403); } };
 export async function whoQuery(req, d) {
   const t = tokenOf(req), now = Date.now();
-  return d.q(`SELECT u.id,u.name,u.role,u.otp IS NOT NULL otp,u.must,s.sure,s.seen,EXISTS(SELECT 1 FROM passkeys WHERE user=u.id AND host=?3) passkey FROM sessions s JOIN users u ON u.id=s.user WHERE s.hash=?1 AND s.exp>?2 AND u.off=0 AND s.seen>CASE u.role ${Object.entries(IDLE).map(([k, v]) => `WHEN '${k}' THEN ${now - v}`).join(' ')} ELSE 0 END`, await sha(t || ''), now, new URL(req.url).hostname);
+  return d.q(`SELECT u.id,u.name,u.role,u.otp IS NOT NULL otp,u.must,s.sure,s.seen,s.rowid sid,s.ip4,s.ip6,EXISTS(SELECT 1 FROM passkeys WHERE user=u.id AND host=?3) passkey FROM sessions s JOIN users u ON u.id=s.user WHERE s.hash=?1 AND s.exp>?2 AND u.off=0 AND ${alive(now)} AND NOT EXISTS(SELECT 1 FROM blocks WHERE net=?4 AND until>?2)`, await sha(t || ''), now, new URL(req.url).hostname, network(ipOf(req)));
 }
 export const whoOf = u => u && { ...u, otp: !!u.otp, must: !!u.must, passkey: !!u.passkey, caps: CAPS[u.role] || [] };
 // 登录以后、做事以前再查一遍。cap 是空的那些接口（改密码、动态码、退出）不受影响
 export async function gate(req, d, me, cap, opt) {
+  // 一次连接只有一种地址，两种都用过就两种都记着
+  const a = address(ipOf(req)); if ((a.ip4 && a.ip4 !== me.ip4) || (a.ip6 && a.ip6 !== me.ip6)) await d.run('UPDATE sessions SET ip4=?, ip6=?, place=? WHERE rowid=?', a.ip4 || me.ip4, a.ip6 || me.ip6, req.cf?.country || '', me.sid);
   if (cap) {
     if (me.must) throw new Bad('请先换掉初始密码', 403, { need: 'pass' });
     if (me.role === 'admin' && !me.otp) throw new Bad('管理员要先开启动态码', 403, { need: 'otp' });
@@ -131,7 +139,20 @@ export const schema = [['auth-1', [
   `CREATE TABLE passkeys(id TEXT PRIMARY KEY, user INTEGER NOT NULL REFERENCES users(id), host TEXT NOT NULL, alg INTEGER NOT NULL, pub TEXT NOT NULL, count INTEGER NOT NULL, name TEXT NOT NULL, made INTEGER NOT NULL, used INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID`,
   `CREATE INDEX passkeys_user ON passkeys(user)`,
   `CREATE TABLE used_tests(hash TEXT PRIMARY KEY, exp INTEGER NOT NULL) WITHOUT ROWID`,
+]], ['auth-6', [`ALTER TABLE users ADD COLUMN avatar TEXT NOT NULL DEFAULT ''`]], ['auth-7', [
+  // 在线设备：两种地址、国家、浏览器报的名字；blocks 是暂时不让登录的网络
+  ...['ip4', 'ip6', 'place', 'agent'].map(k => `ALTER TABLE sessions ADD COLUMN ${k} TEXT NOT NULL DEFAULT ''`), 'ALTER TABLE sessions ADD COLUMN made INTEGER NOT NULL DEFAULT 0',
+  `CREATE TABLE blocks(net TEXT PRIMARY KEY, until INTEGER NOT NULL, by TEXT NOT NULL, made INTEGER NOT NULL) WITHOUT ROWID`,
 ]]];
+
+// 头像只收三种：空的（自动）、t:颜色:一两个字、缩小过的小图。图片看开头几个字节对不对，不收 SVG
+const AV = { jpeg: [255, 216, 255], png: [137, 80, 78, 71], webp: [82, 73, 70, 70] }, AV_COLOR = ['gray', 'red', 'orangered', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple'];
+function avatarOf(v) {
+  if (v === '') return v; const bad = () => new Bad('这个头像用不了，请换一个'); if (typeof v !== 'string' || v.length > 16000) throw bad();
+  const t = /^t:([a-z]+):(.+)$/u.exec(v); if (t) { if (!AV_COLOR.includes(t[1]) || [...t[2]].length > 2 || text(t[2], '文字', 8) !== t[2]) throw bad(); return v; }
+  const m = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(v); if (!m) throw bad(); let b; try { b = Uint8Array.fromBase64(m[2]); } catch { throw bad(); }
+  if (!AV[m[1]].every((x, i) => b[i] === x) || (m[1] === 'webp' && String.fromCharCode(...b.slice(8, 12)) !== 'WEBP')) throw bad(); return v;
+}
 
 // 退出所有设备，常用设备的记号和通行密钥也收回
 const kick = (d, id) => [d.q('DELETE FROM passkeys WHERE user=?', id), d.q('DELETE FROM sessions WHERE user=?', id), d.q('DELETE FROM devices WHERE user=?', id)];
@@ -205,6 +226,7 @@ export const routes = {
   }, { sure: true }],
   'POST /api/recovery/ok': ['', async ({ d, by, me }) => { if (!has(me, 'admin')) throw new Bad('您的账号没有这个权限', 403); await d.batch([d.q("INSERT INTO meta(k,v) VALUES('recovery_ok','1') ON CONFLICT(k) DO NOTHING"), audit(d, by, '确认抄好了恢复码')]); return {}; }],
   'POST /api/login': [null, async c => {
+    await notBlocked(c);
     const { env, keys, d, b, by, req, ip } = c, n = norm(b.name).slice(0, 60), key = passKey(b.pass), door = b.as === 'admin' ? 'admin' : 'staff', net = network(ip), mark = cookieOf(req, DEVICE), who = { ...by, name: text(b.name, '用户名', 60) };
     const u = await d.one('SELECT * FROM users WHERE norm=? AND off=0', n), dev = await deviceOf(d, mark, u?.id ?? 0); // 没有这个人也照样查一次，快慢一样
     // 用过的设备自己算；没用过的，按来源加用户名、来源、用户名、全站四样一起限
@@ -228,6 +250,7 @@ export const routes = {
   // 通行密钥：先要一道考题，认证器签好名再交回来。它自己要指纹、人脸或 PIN，等于两步，所以不再问动态码
   'POST /api/passkey/start': [null, async ({ keys, url }) => ({ challenge: await challenge(keys.pk, 'get'), host: url.hostname })],
   'POST /api/passkey/login': [null, async c => {
+    await notBlocked(c);
     const { d, b, by, req, ip } = c, door = b.as === 'admin' ? 'admin' : 'staff', mark = cookieOf(req, DEVICE), lock = 'k|' + network(ip), who = { ...by, name: '' };
     const [n] = await limit(d, [[lock, 30]], who); let u; try { u = await byKey(c, who); } catch (e) { if (n === 1 && e instanceof Bad && e.code === 400) await audit(d, who, '登录失败', '通行密钥没有核对上').run(); throw e; }
     who.name = u.name; await clear(d, [lock]);
@@ -256,6 +279,7 @@ export const routes = {
   }, { sure: true }],
   // 没换初始密码、没开动态码时，别的接口都不给，页面靠这个知道该做哪一步
   'GET /api/me': ['', async ({ d, me }) => { const u = await d.one('SELECT prev_ts, prev_at FROM users WHERE id=?', me.id); return { id: me.id, name: me.name, role: me.role, otp: me.otp, must: me.must, last: u.prev_ts ? { ts: u.prev_ts, at: u.prev_at } : null }; }],
+  'POST /api/avatar': ['stock', async ({ d, b, me }) => { await d.run('UPDATE users SET avatar=? WHERE id=?', avatarOf(b.avatar), me.id); return {}; }],
   // 做要紧的事以前确认是本人，10 分钟内有效。刚登录的不用再确认
   'POST /api/confirm': ['', async c => { await checkMine(c, c.b.pass, 'pass', myOtp(c.b)); await c.d.run('UPDATE sessions SET sure=? WHERE hash=?', Date.now(), await sha(tokenOf(c.req))); return {}; }],
   'POST /api/logout': ['', async ({ req, d, headers }) => { await d.run('DELETE FROM sessions WHERE hash=?', await sha(tokenOf(req))); headers.append('Set-Cookie', setCookie('', 0)); return {}; }],
@@ -276,7 +300,7 @@ export const routes = {
     await d.batch([d.q('UPDATE users SET otp=otp_new,otp_new=NULL,otp_step=? WHERE id=?', step, me.id), d.q('DELETE FROM sessions WHERE user=? AND hash<>?', me.id, await sha(tokenOf(req))), audit(d, c.by, '开启动态码')]); return {};
   }],
   'POST /api/otp/off': ['', async c => { if (c.me.role === 'admin') throw new Bad('管理员不能关掉动态码。换手机请点“换手机”', 409); await checkMine(c, c.b.pass, 'pass', myOtp(c.b)); await c.d.batch([c.d.q('UPDATE users SET otp=NULL,otp_new=NULL WHERE id=?', c.me.id), audit(c.d, c.by, '关闭动态码')]); return {}; }],
-  'GET /api/users': ['admin', async ({ d }) => ({ users: (await d.all('SELECT id,name,role,off,otp IS NOT NULL otp FROM users ORDER BY id')).map(u => ({ ...u, off: !!u.off, otp: !!u.otp })) })],
+  'GET /api/users': ['admin', async ({ d }) => ({ users: (await d.all('SELECT id,name,role,off,otp IS NOT NULL otp,avatar FROM users ORDER BY id')).map(u => ({ ...u, off: !!u.off, otp: !!u.otp })) })],
   'POST /api/user': ['admin', async c => {
     const { keys, d, b, me } = c, role = String(b.role); if (!Object.hasOwn(CAPS, role)) throw new Bad('请选择权限', 400, { field: 'role' });
     if (b.id == null) {

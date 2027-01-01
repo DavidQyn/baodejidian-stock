@@ -1,0 +1,37 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// 在线设备：看谁在哪里登录着，踢下线
+'use strict';
+const ON = { rows: null, blocks: [] };
+ON_LOGOUT.push(() => Object.assign(ON, { rows: null, blocks: [] }));
+PAGES.at(-1)[1].splice(3, 0, ['sessions', '在线设备', 3]);
+NOTE_KIND.sessions = '在线设备';
+const loadOn = fetchInto('/api/sessions', r => { ON.rows = r.sessions || []; ON.blocks = r.blocks || []; }, 'sessions');
+// 从浏览器报的名字里认出是什么设备、什么浏览器。这个名字可以作假，只当参考
+function deviceOf(ua) {
+  const os = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? '安卓' : /Windows/.test(ua) ? 'Windows 电脑' : /Mac OS/.test(ua) ? 'Mac' : /Linux/.test(ua) ? 'Linux 电脑' : '';
+  const app = /MicroMessenger/.test(ua) ? '微信' : /Edg\//.test(ua) ? 'Edge' : /Firefox\/|FxiOS/.test(ua) ? 'Firefox' : /Chrome\/|CriOS/.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : '';
+  return [os, app].filter(Boolean).join('，') || '不知道是什么设备';
+}
+const ago = ts => { const m = Math.round((Date.now() - ts) / 60000); return m < 6 ? '刚刚' : m < 60 ? `${m} 分钟前` : stamp(ts); };
+VIEW.sessions = () => {
+  if (!ON.rows) queueMicrotask(loadOn);
+  return head('现在登录着的手机和电脑。不认识的就踢下线，再让那个人改密码。', actions([btn('刷新', 'on-load')])) + section(stack(table('在线设备', [
+    { t: '账号', c: s => `${esc(s.name)}${small(s.me ? '就是您这台' : ROLES[s.role])}` }, { t: '设备', c: s => esc(deviceOf(s.agent)) },
+    { t: 'IPv4', c: s => esc(s.ip4) || '没看到' }, { t: 'IPv6', mod: 'pf-m-break-word', c: s => esc(s.ip6) || '没看到' }, { t: '地方', c: s => esc(s.place && s.place !== 'XX' ? place(s.place) : '不知道') },
+    { t: '最近在用', c: s => ago(s.seen) }, { say: '操作', td: 'pf-v6-c-table__action', c: s => kebab(`on:${s.id}`, `${s.name} 这台的操作`) },
+  ], ON.rows), small('一次连接只用一种地址。同一台设备两种都用过，才会两种都显示。IPv6 按同一家宽带（前 64 位）算同一个网络。')))
+    + (ON.blocks.length ? section(table('暂时不能登录的网络', [{ t: '网络', c: b => esc(b.net) }, { t: '到什么时候', c: b => stamp(b.until) }, { t: '谁封的', c: b => esc(b.by) }, { say: '操作', c: b => btn('解封', 'unblock', { kind: 'link inline', data: { net: b.net } }) }], ON.blocks)) : '');
+};
+const onRow = b => ON.rows.find(s => s.id === Number(b.dataset.id));
+MENUS.on = id => { const s = ON.rows.find(x => x.id === Number(id)); return [[{ t: '踢下线', act: 'on-kick', data: { id }, off: s.me, sub: s.me ? '这是您正在用的这台' : '' }, ...[s.ip4, s.ip6].filter(Boolean).map(ip => ({ t: `踢掉整个网络（${ip.includes(':') ? 'IPv6' : 'IPv4'}）`, act: 'on-net', data: { ip }, danger: true }))]]; };
+Object.assign(ACT, {
+  'on-load': async b => { busy(b, true); await loadOn(); },
+  'on-kick'(b) { const s = onRow(b); confirmBox(`把${s.name}的这台踢下线？`, `${esc(deviceOf(s.agent))}，${esc(s.ip4 || s.ip6)}。知道密码的话还能再登录，要拦住请同时重设密码。`, '踢下线', async () => { await call('/api/session/kick', { id: s.id, made: s.made }); await loadOn(); toast('success', '已踢下线'); }, 'danger'); },
+  'on-net'(b) {
+    const ip = b.dataset.ip, w = '只踢下线';
+    formModal('踢掉整个网络', `<p>${esc(ip)} 这个网络里的设备都会下线，您自己这台除外。公司里的人多半共用一个网络，封之前请先看清楚。</p>${field('hours', '之后', { options: [['0', w], ['24', '踢下线，1 天内不能登录'], ['168', '踢下线，7 天内不能登录'], ['720', '踢下线，30 天内不能登录']], value: '0' })}`, '踢下线', async (v, f, L) => {
+      const r = await call('/api/session/kick', { ip, hours: Number(v.hours) }); await loadOn(); DONE(L, `踢了 ${r.n} 台${v.hours === '0' ? '' : '，这个网络暂时不能登录'}`);
+    }, { kind: 'warning', okKind: 'danger' });
+  },
+  async unblock(b) { await call('/api/block/del', { net: b.dataset.net }); await loadOn(); toast('success', '已解封'); },
+});

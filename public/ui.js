@@ -210,7 +210,7 @@ function pager(list, s, total, bottom, more) {
 
 /* ---------- 工具栏 ----------
    o：find 搜索框提示，filters 筛选按钮 [{key, t, options}]，extra 其他筛选，count 数量文字，right 右边的 */
-const menuToggle = (text, menu, o = {}) => `<button class="pf-v6-c-menu-toggle ${o.mod || ''}" type="button" aria-expanded="false" data-menu="${esc(menu)}" ${o.title ? `aria-label="${esc(o.title)}"` : ''}>${o.icon || o.avatar ? `<span class="pf-v6-c-menu-toggle__icon">${o.avatar ? '<img class="pf-v6-c-avatar pf-m-sm" alt="" src="/avatar.svg">' : icon(o.icon)}</span>` : ''}${text ? `<span class="pf-v6-c-menu-toggle__text">${esc(text)}</span>` : ''}${text || o.caret ? `<span class="pf-v6-c-menu-toggle__controls"><span class="pf-v6-c-menu-toggle__toggle-icon">${icon('caret')}</span></span>` : ''}</button>`;
+const menuToggle = (text, menu, o = {}) => `<button class="pf-v6-c-menu-toggle ${o.mod || ''}" type="button" aria-expanded="false" data-menu="${esc(menu)}" ${o.title ? `aria-label="${esc(o.title)}"` : ''}>${o.icon || o.avatar ? `<span class="pf-v6-c-menu-toggle__icon">${o.avatar || icon(o.icon)}</span>` : ''}${text ? `<span class="pf-v6-c-menu-toggle__text">${esc(text)}</span>` : ''}${text || o.caret ? `<span class="pf-v6-c-menu-toggle__controls"><span class="pf-v6-c-menu-toggle__toggle-icon">${icon('caret')}</span></span>` : ''}</button>`;
 const kebab = (menu, title) => menuToggle('', menu, { icon: 'more', mod: 'pf-m-small pf-m-plain', title });
 const searchBox = (list, ph, v) => `<div class="pf-v6-c-text-input-group"><div class="pf-v6-c-text-input-group__main pf-m-icon"><span class="pf-v6-c-text-input-group__text"><span class="pf-v6-c-text-input-group__icon">${icon('find')}</span><input class="pf-v6-c-text-input-group__text-input" type="text" enterkeyhint="search" autocomplete="off" data-find="${list}" placeholder="${esc(ph)}" aria-label="${esc(ph)}" value="${esc(v)}"></span></div><div class="pf-v6-c-text-input-group__utilities" ${v ? '' : 'hidden'}>${iconBtn('close', 'find-clear', '清空搜索', { kind: 'plain', data: { list } })}</div></div>`;
 function toolbar(list, o) {
@@ -243,6 +243,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && !popup && 
    items 是一段 HTML 时，点里面的按钮不收起来；否则是列表：{ t 文字, act, data, on 已选中, sub 说明, danger, off } 或 '-'；select 表示单选列表 */
 // 一排按钮里选一个。list：{ t 文字, on 已选中, act, data }
 const toggles = (list, attrs = '') => `<div class="pf-v6-c-toggle-group" role="group" ${attrs}>${list.map(x => `<div class="pf-v6-c-toggle-group__item"><button class="pf-v6-c-toggle-group__button ${x.on ? 'pf-m-selected' : ''}" type="button" aria-pressed="${!!x.on}" data-act="${x.act}"${data(x.data)}><span class="pf-v6-c-toggle-group__text">${esc(x.t)}</span></button></div>`).join('')}</div>`;
+const pressed = b => { for (const x of $$('button', b.closest('.pf-v6-c-toggle-group'))) { x.classList.toggle('pf-m-selected', x === b); x.setAttribute('aria-pressed', x === b); } };
 let popup = null;
 function openMenu(toggle, items, select) {
   closeMenu(); const el = document.createElement('div'); el.className = 'pf-v6-c-menu menu-pop';
