@@ -29,7 +29,7 @@ const stepList = async d => { const r = await d.one("SELECT v FROM meta WHERE k=
 const at = (i, what, fn) => { try { return fn(); } catch (e) { throw e instanceof Bad ? new Bad(`第 ${i + 1} ${what}：${e.message}`, e.code, { field: what === '行' ? 'lines' : 'steps' }) : e; } };
 const log = (d, ord, act, note, me) => d.q('INSERT INTO order_logs(ord,act,note,user,ts) VALUES(?,?,?,?,?)', ord, act, note, me.name, Date.now());
 
-function readOrder(b, me) {
+export function readOrder(b, me) {
   const x = {
     customer: at0(() => intId(b.customer), '请选择客户', 'customer'), enquiry: b.enquiry ? intId(b.enquiry, '询价') : null, title: text(b.title, '订单名称', 100, true, 'title'), ref: text(b.ref, '客户订单号', 60, false, 'ref'),
     date: day(b.date, '下单日期', { field: 'date' }), due: day(b.due, '交期', { future: true, field: 'due' }), note: text(b.note, '备注', 500, false, 'note'),
@@ -53,7 +53,7 @@ const addSteps = (d, ord, ss) => d.q(`INSERT INTO order_steps(ord,seq,name) SELE
 // 对应到库存的零件，单位要和物料一样，不然送货时会扣错数
 const UNIT_OK = ord => `NOT EXISTS(SELECT 1 FROM order_lines l JOIN items i ON i.id=l.item WHERE l.ord=${ord} AND i.unit<>l.unit)`;
 // 整个提交被数据库拦下时，查一下是哪一条，说清楚原因
-async function why(d, e, x, id) {
+export async function why(d, e, x, id) {
   if (isErr(e, 'FOREIGN KEY')) return new Bad('有物料或询价找不到了，请刷新页面', 409);
   if (!isErr(e, 'guard')) return e;
   const c = await d.one('SELECT off FROM customers WHERE id=?', x.customer), o = id && await d.one('SELECT customer,status,rev FROM orders WHERE id=?', id);
@@ -70,18 +70,21 @@ async function why(d, e, x, id) {
 }
 const ENQ_OK = '? IS NULL OR EXISTS(SELECT 1 FROM enquiries WHERE id=? AND customer=?)';
 
+// 新建订单要执行的几句。别的模块（报价转订单）可以和自己的放进同一个 batch
+export function createStmts(d, x, key, me) {
+  const p = noPrefix('DD', x.date), ord = { sql: '(SELECT id FROM orders WHERE key=?)', v: key }, seq = r => r.map((v, i) => ({ ...v, seq: i + 1 }));
+  return [
+    d.guard('EXISTS(SELECT 1 FROM customers WHERE id=? AND off=0)', x.customer), d.guard(ENQ_OK, x.enquiry, x.enquiry, x.customer),
+    d.q(`INSERT INTO orders(no,customer,enquiry,title,ref,date,due,note,demo,user,ts,key) SELECT ${NO('orders')},id,?,?,?,?,?,?,demo,?,?,? FROM customers WHERE id=?`, p, p, x.enquiry, x.title, x.ref, x.date, x.due, x.note, me.name, Date.now(), key, x.customer),
+    addLines(d, ord, seq(x.lines)), addSteps(d, ord, seq(x.steps)), d.guard(UNIT_OK('(SELECT id FROM orders WHERE key=?)'), key),
+    d.q(`INSERT INTO order_logs(ord,act,note,user,ts) SELECT id,'新建','',user,ts FROM orders WHERE key=?`, key),
+  ];
+}
+export const made = (d, key) => d.one('SELECT id,no FROM orders WHERE key=?', key);
 async function create(d, b, me) {
-  const key = keyOf(b.key), done = () => d.one('SELECT id,no FROM orders WHERE key=?', key), old = await done(); if (old) return old;
-  const x = readOrder(b, me), p = noPrefix('DD', x.date), ord = { sql: '(SELECT id FROM orders WHERE key=?)', v: key }, seq = r => r.map((v, i) => ({ ...v, seq: i + 1 }));
-  try {
-    await d.batch([
-      d.guard('EXISTS(SELECT 1 FROM customers WHERE id=? AND off=0)', x.customer), d.guard(ENQ_OK, x.enquiry, x.enquiry, x.customer),
-      d.q(`INSERT INTO orders(no,customer,enquiry,title,ref,date,due,note,demo,user,ts,key) SELECT ${NO('orders')},id,?,?,?,?,?,?,demo,?,?,? FROM customers WHERE id=?`, p, p, x.enquiry, x.title, x.ref, x.date, x.due, x.note, me.name, Date.now(), key, x.customer),
-      addLines(d, ord, seq(x.lines)), addSteps(d, ord, seq(x.steps)), d.guard(UNIT_OK('(SELECT id FROM orders WHERE key=?)'), key),
-      d.q(`INSERT INTO order_logs(ord,act,note,user,ts) SELECT id,'新建','',user,ts FROM orders WHERE key=?`, key),
-    ]);
-  } catch (e) { if (isErr(e, 'orders.key')) return done(); throw await why(d, e, x); }
-  return done();
+  const key = keyOf(b.key), old = await made(d, key); if (old) return old; const x = readOrder(b, me);
+  try { await d.batch(createStmts(d, x, key, me)); } catch (e) { if (isErr(e, 'orders.key')) return made(d, key); throw await why(d, e, x); }
+  return made(d, key);
 }
 async function edit(d, b, me) {
   const id = intId(b.id), key = keyOf(b.key), o = await d.one('SELECT * FROM orders WHERE id=?', id); if (!o) throw new Bad('找不到这张订单', 404);
