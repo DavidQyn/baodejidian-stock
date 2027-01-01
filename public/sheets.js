@@ -15,9 +15,9 @@ function readSheet(s) {
   if (h < 0 || !/进料/.test((R[h - 1] || []).map(shText).join(''))) return { name, skip: '不是进料发货表' };
   const heads = Array.from(R[h], shText), note = heads.indexOf('备注'), n = (note - 1) / 2, parts = heads.slice(1, 1 + n); if (note < 3 || !Number.isInteger(n) || parts.some((p, i) => p !== heads[1 + n + i])) return { name, skip: '', bad: '表头看不懂：进料和发货两边的零件要一样，最后一列是“备注”' };
   const base = name.replace(/进料发货单\s*\d*$/, '').trim(), kind = /[（(](.+?)[）)]/.exec(base)?.[1] || '', model = base.replace(/[（(].*?[）)]/g, '').trim() || base, code = (model + kind.replace(/[、，,\s]/g, '')).slice(0, 24);
-  const x = { name, model, kind, code, parts: parts.filter(Boolean), rows: [], mode: 'yes', why: '', errors: [], totalOk: null, fixes: {} }, sum = Array(2 * n).fill(0); let last = '';
+  const x = { name, model, kind, code, parts: parts.filter(Boolean), rows: [], mode: 'yes', why: '', errors: [], totalOk: null, fixes: {}, lost: [] }, sum = Array(2 * n).fill(0); let last = '';
   for (let i = h + 1; i < R.length; i++) {
-    const r = R[i] || [], a = shText(r[0]), line = r.line || i + 1; if (a === '合计') { const t = r.slice(1, 1 + 2 * n).map(v => Number(v) || 0); x.totalOk = sum.every((q, k) => Math.abs(q - (t[k] || 0)) < 1e-6); break; }
+    const r = R[i] || [], a = shText(r[0]), line = r.line || i + 1; if (a === '合计') { const t = r.slice(1, 1 + 2 * n).map(v => Number(v) || 0); x.totalOk = sum.every((q, k) => Math.abs(q - (t[k] || 0)) < 1e-6); x.lost = tdBelow(R, i, 0, sum.map((_, c) => c + 1), s.old, last); break; }
     const got = tdDay(r[0], s.old, last.slice(0, 4)), date = got.day, memo = shText(r[note]), w = { sheet: x, line, date, note: memo, in: new Map(), out: new Map(), on: true, why: [] }; if (a && !date && typeof r[0] !== 'number' && /[作做]废/.test(a)) x.dead = a; if (date) last = date; if (got.fixed) (x.fixes.date ??= []).push(line); if (got.guess || r.guess) w.why.push(`没写年份，先按 ${date.slice(0, 4)} 年记`);
     for (let c = 0; c < 2 * n; c++) {
       const v = r[1 + c]; if (v === undefined || shText(v) === '') continue; const t = tdNum(v), q = t.n, p = parts[c % n]; if (q === null) continue; if (t.fixed && typeof v === 'string' && !/^\d+(\.\d+)?$/.test(shText(v))) (x.fixes.num ??= []).push(line);
@@ -49,7 +49,7 @@ function readBook(sheets, maps) {
     const pre = z => /预投料/.test(z.sheet.name), drop = (/预投料/.test(w.note) && pre(o)) || pick.get(w.sheet.name) === false; if (drop) { w.on = false; w.why.push(at + '，同一笔只记一次'); } else if (w.in.size > 1 && o.on) w.why.push(at + '，看看是不是重复登记');
   }
   for (const x of use) { if (x.mode === 'yes' && pick.get(x.name) === false) { x.mode = 'level'; x.why = '总表里写着不计入'; } if (x.errors.length) x.mode = 'no'; }
-  const b = { sheets: use, skipped: all.filter(x => !x.rows), infos: [...tidy.infos, ...use.filter(x => Object.keys(x.fixes).length && !tidy.sheets.find(s => s.name === x.name)?.from).map(x => ({ name: x.name, say: [], fixes: x.fixes, lost: [] }))] };
+  const b = { sheets: use, skipped: all.filter(x => !x.rows), infos: [...tidy.infos, ...use.filter(x => (Object.keys(x.fixes).length || x.lost.length) && !tidy.sheets.find(s => s.name === x.name)?.from).map(x => ({ name: x.name, say: [], fixes: x.fixes, lost: x.lost }))] };
   // 发货比进料多的记不进去：注明是别处的料的，先不记
   for (let again = true; again;) { again = false; const left = shPlan(b).left; for (const x of use) if (x.mode !== 'no') for (const w of x.rows) if (w.on && /预投料/.test(w.note) && [...w.out.keys()].some(p => left.get(`${x.code}-${p}`) < 0)) { w.on = false; w.why.push('用的是别的表的料，这张表里没有进料，记不进去'); again = true; } }
   return b;

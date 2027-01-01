@@ -17,7 +17,7 @@ function tdDay(v, old, year) {
 const tdReal = s => { const d = new Date(s + 'T00:00:00Z'); return !Number.isNaN(+d) && d.toISOString().slice(0, 10) === s; };
 // 数量：1,200、１２０、120件、120 pcs。空的和横线当没有。认不出返回 NaN
 function tdNum(v) {
-  if (typeof v === 'number') return { n: v }; const s = tdText(v).replace(/\s/g, ''); if (/^([-/—–]+|无)?$/.test(s)) return { n: null };
+  if (typeof v === 'number') return { n: v }; if (/\d\s+\d/.test(tdText(v))) return { n: NaN }; const s = tdText(v).replace(/\s/g, ''); if (/^([-/—–]+|无)?$/.test(s)) return { n: null };
   const m = /^(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?(件|个|只|根|套|张|块|片|条|支|kg|公斤|pcs|pc)?$/i.exec(s); return m ? { n: Number(m[1].replaceAll(',', '') + (m[2] || '')), fixed: true } : { n: NaN };
 }
 
@@ -32,7 +32,7 @@ function tdFlat(s, map) {
   const R = s.rows, { h, c } = map, fixes = {}, lost = [], by = new Map(), fix = (k, line) => (fixes[k] ??= []).push(line), cell = (r, k) => (c[k] === undefined ? undefined : r[c[k]]); let day = '', model = '';
   const known = new Set(Object.values(c)), extra = Array.from(R[h] || [], tdText).filter((t, i) => t && !known.has(i));
   for (let i = h + 1; i < R.length; i++) {
-    const r = R[i], line = i + 1; if (!r || !r.some(v => tdText(v))) continue; if (r.some(v => TD_SUM.test(tdText(v)))) continue; const miss = why => lost.push({ line, why, text: r.map(tdText).filter(Boolean).join('，').slice(0, 80) });
+    const r = R[i], line = i + 1; if (!r || !r.some(v => tdText(v))) continue; if (['date', 'model', 'part'].some(k => TD_SUM.test(tdText(cell(r, k))))) continue; const miss = why => lost.push({ line, why, text: r.map(tdText).filter(Boolean).join('，').slice(0, 80) });
     const raw = cell(r, 'date'), part = tdText(cell(r, 'part')), d = tdDay(raw, s.old, day.slice(0, 4)), note = tdText(cell(r, 'note')); if (c.model !== undefined && tdText(cell(r, 'model'))) model = tdText(cell(r, 'model')); else if (c.model !== undefined && model) fix('down', line);
     if (tdText(raw) && !d.day) { miss(`日期“${tdText(raw).slice(0, 20)}”看不懂`); continue; } if (d.day) { day = d.day; if (d.fixed) fix('date', line); } else if (day) fix('down', line); else { miss('没写日期'); continue; }
     if (!part) { miss('没写零件'); continue; } if (c.model !== undefined && !model) { miss('没写型号'); continue; }
@@ -51,6 +51,9 @@ function tdSheet(name, parts, rows, s) {
   return { name, old: s.old, from: s.name, rows: [[], [undefined, '进料'], ['日期', ...parts, ...parts, '备注'], ...rest] };
 }
 
+// 合计下面又写的、有日期又有数量的行：不读，但要说出来
+const tdBelow = (R, i, dc, cols, old, day) => R.slice(i + 1).flatMap((r, k) => (r && tdDay(r[dc], old, day.slice(0, 4)).day && cols.some(c => tdNum(r[c]).n) ? [{ line: r.line || i + k + 2, why: '写在合计下面，没有读', text: r.map(tdText).filter(Boolean).join('，').slice(0, 80) }] : []));
+
 /* ---------- 左右两边的表：表头不在第三行、两边零件顺序不一样、备注不在最后 ---------- */
 function tdWide(s) {
   const R = s.rows; for (let h = 0; h < Math.min(R.length, 15); h++) {
@@ -61,7 +64,7 @@ function tdWide(s) {
     }
     if (!cols.length || new Set(cols.map(x => x[1] + x[2])).size !== cols.length) continue; const parts = [...new Set(cols.map(x => x[2]))], fixes = {}, lost = [], rows = []; let day = '';
     for (let i = h + 1; i < R.length; i++) {
-      const r = R[i], line = i + 1; if (!r || !r.some(v => tdText(v))) continue; if (TD_SUM.test(tdText(r[dc]))) break; const miss = why => lost.push({ line, why, text: r.map(tdText).filter(Boolean).join('，').slice(0, 80) }), got = new Map(), d = tdDay(r[dc], s.old, day.slice(0, 4)); let bad = '', num = false;
+      const r = R[i], line = i + 1; if (!r || !r.some(v => tdText(v))) continue; if (/^(小计|累计)/.test(tdText(r[dc]))) continue; if (TD_SUM.test(tdText(r[dc]))) { lost.push(...tdBelow(R, i, dc, cols.map(x => x[0]), s.old, day)); break; } const miss = why => lost.push({ line, why, text: r.map(tdText).filter(Boolean).join('，').slice(0, 80) }), got = new Map(), d = tdDay(r[dc], s.old, day.slice(0, 4)); let bad = '', num = false;
       for (const [k, side, p] of cols) { const q = tdNum(r[k]); if (q.n === null || q.n === 0) continue; if (!Number.isFinite(q.n) || q.n < 0 || Math.abs(q.n * 1000 - Math.round(q.n * 1000)) > 1e-6) { bad = `“${tdText(r[k]).slice(0, 20)}”不是数量`; break; } num ||= q.fixed; const o = got.get(p) || [null, null]; o[side === 'in' ? 0 : 1] = q.n; got.set(p, o); }
       if (bad) { miss(bad); continue; } if (!got.size) continue; if (tdText(r[dc]) && !d.day) { miss(`日期“${tdText(r[dc]).slice(0, 20)}”看不懂`); continue; } if (d.day) { day = d.day; if (d.fixed) (fixes.date ??= []).push(line); } else if (day) (fixes.down ??= []).push(line); else { miss('没写日期'); continue; }
       if (num) (fixes.num ??= []).push(line); rows.push({ day, note: nc < 0 ? '' : tdText(r[nc]), line, got, guess: d.guess });
