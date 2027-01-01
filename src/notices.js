@@ -8,8 +8,8 @@ export const schema = [['notices-1', [`CREATE TABLE notice_read(user INTEGER NOT
 const NEED = { ai: 'stock', items: 'stock', moves: 'stock', count: 'stock', me: 'stock', orders: 'order', customers: 'crm', enquiries: 'crm', papers: 'paper', quotes: 'money', users: 'admin', cats: 'admin', audit: 'admin', backup: 'admin', asks: 'admin' };
 const LEVELS = ['danger', 'warning', 'info'], MAX = 60; // 每个模块最多给这么多条
 // 安全方面的也能从自己的列表里删，但要记进安全记录，免得别人登录以后把提醒悄悄删掉。恢复码那条没办好的话，7 天后再提醒
-const SAFE = { code: '密码泄露', new: '新设备登录', key: '加通行密钥', recover: '用恢复码重设密码', rewrap: '换主密钥', company: '公司资料被改', rules: '登录规矩被改', root: 'root 变动', recovery: '换恢复码' };
-const safe = id => { const k = id === 'recovery' ? id : /^alert:([a-z]+)/.exec(id)?.[1]; return k && Object.hasOwn(SAFE, k) ? SAFE[k] : ''; }, WEEK = 7 * 864e5;
+const SAFE = { code: '密码泄露', new: '新设备登录', key: '加通行密钥', recover: '用恢复码重设密码', rewrap: '换主密钥', company: '公司资料被改', rules: '登录规矩被改', root: 'root 变动', recovery: '换恢复码', ai: 'AI 连接' };
+const safe = id => { const k = id === 'recovery' ? id : /^(?:alert:([a-z]+)|(ai):\d)/.exec(id)?.slice(1).find(Boolean); return k && Object.hasOwn(SAFE, k) ? SAFE[k] : ''; }, WEEK = 7 * 864e5;
 const cut = (v, n) => String(v ?? '').slice(0, n);
 
 export async function collect({ d, me, env, modules }) {

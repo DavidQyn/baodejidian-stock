@@ -34,13 +34,14 @@ VIEW.sessions = () => {
 };
 const onRow = b => ON.rows.find(s => s.id === Number(b.dataset.id));
 MENUS.on = id => { const s = ON.rows.find(x => x.id === Number(id)); return [[{ t: '踢下线', act: 'on-kick', data: { id }, off: s.me, sub: s.me ? '这是您正在用的这台' : '' }, ...(s.ip4 || s.ip6 ? [{ t: '踢掉整个网络', act: 'on-net', data: { id }, danger: true }] : [])]]; };
+const aiLeft = r => (r.ai ? `。还有 ${r.ai} 条 AI 连接没断，要断请重设密码` : '');
 Object.assign(ACT, {
   'on-load': async b => { busy(b, true); await loadOn(); },
-  'on-kick'(b) { const s = onRow(b); confirmBox(`把${s.name}的这台踢下线？`, `${esc(deviceOf(s.agent))}，${esc(s.ip4 || s.ip6)}。知道密码的话还能再登录，要拦住请同时重设密码。`, '踢下线', async () => { await call('/api/session/kick', { id: s.id, made: s.made }); await loadOn(); toast('success', '已踢下线'); }, 'danger'); },
+  'on-kick'(b) { const s = onRow(b); confirmBox(`把${s.name}的这台踢下线？`, `${esc(deviceOf(s.agent))}，${esc(s.ip4 || s.ip6)}。知道密码的话还能再登录，要拦住请同时重设密码。`, '踢下线', async () => { const r = await call('/api/session/kick', { id: s.id, made: s.made }); await loadOn(); toast('success', '已踢下线' + aiLeft(r)); }, 'danger'); },
   'on-net'(b) {
     const s = onRow(b), ips = [s.ip4, s.ip6].filter(Boolean), w = '只踢下线';
     formModal('踢掉整个网络', `<p>用下面${ips.length > 1 ? '这两个地址' : '这个地址'}的设备都会下线，您自己这台除外。公司里的人多半共用一个网络，封之前请先看清楚。</p><ul class="pf-v6-c-list" role="list">${ips.map(ip => `<li>${esc(ip)}</li>`).join('')}</ul><p>换个网络就能绕过，真正要拦住一个人，请同时重设密码。</p>${field('hours', '之后', { options: [['0', w], ['24', '踢下线，1 天内不能登录'], ['168', '踢下线，7 天内不能登录'], ['720', '踢下线，30 天内不能登录']], value: '0' })}`, '踢下线', async (v, f, L) => {
-      const r = await call('/api/session/kick', { id: s.id, made: s.made, net: true, hours: Number(v.hours) }); await loadOn(); DONE(L, `踢了 ${r.n} 台${v.hours === '0' ? '' : '，这个网络暂时不能登录'}`);
+      const r = await call('/api/session/kick', { id: s.id, made: s.made, net: true, hours: Number(v.hours) }); await loadOn(); DONE(L, `踢了 ${r.n} 台${v.hours === '0' ? '' : '，这个网络暂时不能登录'}${aiLeft(r)}`);
     }, { kind: 'warning', okKind: 'danger' });
   },
   async unblock(b) { await call('/api/block/del', { net: b.dataset.net }); await loadOn(); toast('success', '已解封'); },

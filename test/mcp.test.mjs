@@ -28,7 +28,13 @@ const works = async t => (await old(t, 'ping')).s;
 
 test('默认关着：不能允许；只有 root 能打开，要确认本人', async () => {
   const p = pair(); assert.equal((await staff.ok('/api/ai')).on, false); assert.equal((await staff.post('/api/ai/allow', ask(p))).s, 403); assert.equal((await staff.ok('/api/ai/check', ask(p))).on, false);
-  for (const c of [staff, sales, viewer]) assert.equal((await c.post('/api/ai/on', { on: true })).s, 403); assert.equal((await root.post('/api/ai/on', { on: 1 })).s, 400); await root.ok('/api/ai/on', { on: true }); assert.equal((await staff.ok('/api/ai')).on, true);
+  for (const c of [staff, sales, viewer]) assert.equal((await c.post('/api/ai/on', { on: true })).s, 403); assert.equal((await root.post('/api/ai/on', { on: 1 })).s, 400); assert.equal((await root.post('/api/ai/on', { on: true, all: 1 })).s, 400);
+  // 打开以后先只有 root 和管理员能连
+  await root.ok('/api/ai/on', { on: true }); const g = await staff.ok('/api/ai'); assert.ok(g.on && !g.all && !g.may); assert.equal((await root.ok('/api/ai')).may, true); assert.equal((await staff.ok('/api/ai/check', ask(p))).may, false); assert.equal((await staff.post('/api/ai/allow', ask(p))).s, 403);
+  // 放开以后都能连；收回来，员工的马上断，管理员的还在。码还没换的也不行
+  await root.ok('/api/ai/on', { on: true, all: true }); const a = await link(staff), b = await link(root), q = pair(), c = await allow(viewer, q); await root.ok('/api/ai/on', { on: true }); assert.equal(await works(a.access_token), 401); assert.equal((await renew(a.refresh_token)).s, 400); assert.equal((await swap(c, q.v)).s, 400); assert.equal(await works(b.access_token), 200);
+  // 就算那一行还在，也要看现在是哪一档
+  await root.ok('/api/ai/on', { on: true, all: true }); const e = await link(staff); sql("UPDATE meta SET v='1' WHERE k='ai_on' RETURNING 1"); assert.equal(await works(e.access_token), 401); assert.equal((await renew(e.refresh_token)).s, 400); sql("UPDATE meta SET v='2' WHERE k='ai_on' RETURNING 1"); assert.equal(await works(e.access_token), 200); sql('DELETE FROM ai_links RETURNING 1');
 });
 test('说明文件和 401 照规范', async () => {
   for (const u of ['/.well-known/oauth-protected-resource', '/.well-known/oauth-protected-resource/mcp']) { const r = await (await fetch(base + u)).json(); assert.equal(r.resource, base + '/mcp'); assert.deepEqual(r.authorization_servers, [base]); }
@@ -67,7 +73,9 @@ test('续期：换新的，旧的作废；马上重试拿到同一个；旧的�
   const many = await Promise.all([1, 2, 3].map(() => renew(b.refresh_token))); assert.equal(new Set(many.map(r => r.o.refresh_token)).size, 1); const c = many[0].o; assert.equal(await works(c.access_token), 200); assert.equal((await renew(c.refresh_token, { client_id: CLI })).s, 400);
   assert.equal((await renew(a.refresh_token)).o.error, 'invalid_grant'); // 隔了两代的
   assert.equal(await works(c.access_token), 401); assert.equal((await renew(c.refresh_token)).s, 400); assert.ok((await sales.ok('/api/notices')).rows.some(x => x.hash === '#ai' && x.level === 'danger')); assert.ok((await sales.ok('/api/ai')).links.some(l => l.bad));
-  const d = await link(sales), e = (await renew(d.refresh_token)).o; sql('UPDATE ai_links SET turned=turned-60000 RETURNING 1'); assert.equal((await renew(d.refresh_token)).s, 400); assert.equal(await works(e.access_token), 401);
+  // 回答断网丢了，过了很久再试：新的还没查过东西，给同一个；查过了，就当作被人抄走
+  const d = await link(sales), e = (await renew(d.refresh_token)).o, ago = () => sql('UPDATE ai_links SET turned=turned-60000, seen=seen-60000 RETURNING 1'); ago(); const f = await renew(d.refresh_token); assert.equal(f.s, 200); assert.equal(f.o.refresh_token, e.refresh_token); assert.equal(await works(e.access_token), 200);
+  await new Promise(r => setTimeout(r, 5)); await use(e.access_token, 'overview', {}); ago(); assert.equal((await renew(d.refresh_token)).s, 400); assert.equal(await works(e.access_token), 401);
 });
 test('协议：旧版 initialize、新版 server/discover，请求头对不上要拒绝', async () => {
   const { access_token: t } = await link(staff), i = (await old(t, 'initialize', { protocolVersion: '2025-06-18' })).o.result; assert.equal(i.protocolVersion, '2025-06-18'); assert.ok(i.capabilities.tools); assert.equal((await old(t, 'initialize', { protocolVersion: '1999-01-01' })).o.result.protocolVersion, '2025-11-25');
@@ -88,14 +96,30 @@ test('查到的东西对；权限和网页一样；价格、联系方式、备�
   const s = await q('search_stock', { q: '铝' }); assert.equal(s.结果[0].库存, 12.5); assert.equal(s.结果[0].可用, 12.5); assert.equal((await q('search_stock', { low: true })).结果.length, 1); assert.equal((await q('search_stock', { q: '%' })).结果.length, 0); assert.equal((await q('search_stock', { page: 2 })).结果.length, 0);
   assert.equal((await q('search_moves', { q: '供货商', type: 'in' })).结果[0].数量变化, 12.5); assert.equal((await q('search_moves', { to: '2020-01-01' })).结果.length, 0); assert.equal((await q('overview')).低于安全库存的物料种数, 1);
   const l = (await q('search_orders', { due: 'soon' })).结果[0]; assert.equal(l.离交期天数, 2); assert.equal((await q('search_orders', { due: 'late' })).结果.length, 0); assert.equal((await q('search_orders', { status: 'all', q: '客户甲' })).结果.length, 1); const g = await q('get_order', { no: o.no }); assert.equal(g.零件[0].还差, 10); assert.equal(g.每道工序.length, 2);
-  const e = await q('search_enquiries', {}); assert.equal(e.各状态条数.新询价, 1); assert.match(e.结果[0].内容, /<\/data>/); assert.equal(got.at(-1).split('</data>').length, 2); // 假的标签冒充不了
+  const e = await q('search_enquiries', {}); assert.equal(e.各状态条数.新询价, 1); assert.ok(['有人在办', '没人接手'].includes(e.结果[0].谁在办)); assert.match(e.结果[0].内容, /<\/data>/); assert.equal(got.at(-1).split('</data>').length, 2); // 假的标签冒充不了
   assert.ok(!/机密|13900001111|a@b\.cn|李四|张三|54321|98765/.test(got.join()), got.join('\n')); assert.ok(sql("SELECT 1 FROM audit WHERE act='AI 查询' AND user='sales' AND detail LIKE '%查库存%q=铝%'").length);
   const v = (await link(viewer)).access_token, names = (await old(v, 'tools/list')).o.result.tools.map(x => x.name); assert.ok(names.includes('search_orders') && !names.includes('search_enquiries')); assert.equal((await old(v, 'tools/call', { name: 'search_enquiries', arguments: {} })).o.error.code, -32602);
   for (const [name, a] of [['search_stock', { q: 1 }], ['search_stock', { zzz: 1 }], ['search_stock', { page: 0 }], ['search_stock', { q: '长'.repeat(61) }], ['search_moves', { type: 'x' }], ['search_moves', { from: '2026-02-30' }], ['get_order', {}], ['get_order', { no: '没有' }], ['search_stock', []]]) assert.equal((await use(t, name, a)).bad, true, JSON.stringify(a));
 });
 test('查太快、查太多会停', async () => {
   const { access_token: t } = await link(staff); let r; for (let i = 0; i < 70; i++) { r = await use(t, 'overview', {}); if (r.bad) break; } assert.match(r.text, /查得太快/);
-  sql("UPDATE ai_links SET m=0, dn=500 WHERE user=(SELECT id FROM users WHERE name='staff') RETURNING 1"); assert.match((await use(t, 'overview', {})).text, /今天已经查了/);
+  sql("UPDATE ai_links SET m=0, dn=200 WHERE user=(SELECT id FROM users WHERE name='staff') RETURNING 1"); assert.match((await use(t, 'overview', {})).text, /今天已经查了/);
+});
+test('一天读的行数有上限：一条连接的、所有连接加起来的，断开重连也算', async () => {
+  const { access_token: t } = await link(staff), day = new Date().toISOString().slice(0, 10), now = () => [sql('SELECT rn FROM ai_links ORDER BY id DESC LIMIT 1')[0].rn, sql('SELECT n FROM ai_days WHERE day=?', day)[0].n], go = () => use(t, 'search_stock', {});
+  const n0 = sql('SELECT n FROM ai_days WHERE day=?', day)[0]?.n || 0; assert.ok(!(await go()).bad); const [a, b] = now(); assert.ok(a > 0 && a < 1000, '按实际读的算：' + a); assert.equal(b - n0, a);
+  assert.ok((await use(t, 'get_order', { no: '没有' })).bad); assert.ok(now()[0] < 1000); // 没查到的，先记上的也退掉
+  await Promise.all(Array.from({ length: 8 }, go)); assert.ok(now()[0] < 2000);
+  sql('UPDATE ai_links SET rn=500000 RETURNING 1'); assert.match((await go()).text, /数据太多/); assert.equal(now()[0], 500000); sql("UPDATE ai_links SET day='2020-01-01' RETURNING 1"); assert.ok(!(await go()).bad); assert.ok(now()[0] < 1000); // 第二天重新算
+  sql('UPDATE ai_days SET n=1500000 RETURNING 1'); assert.match((await go()).text, /数据太多/); assert.match((await use((await link(sales)).access_token, 'overview', {})).text, /数据太多/); sql('UPDATE ai_days SET n=0 RETURNING 1');
+});
+test('出入库记录多了，按日期查也不用整张表看一遍', async () => {
+  const it = sql('SELECT id FROM items LIMIT 1')[0].id, rep = (n, q) => sql(`WITH RECURSIVE s(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM s WHERE n<${n}) ${q} RETURNING 1`), day = n => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
+  rep(2000, "INSERT INTO docs(id,no,type,kind,date,party,user,ts,key) SELECT 90000+n, 'T'||n, 'in', '采购入库', date('now','-'||n||' day'), '供'||n, 'x', 0, 'kkkkkkkkkkkkkkkk'||n FROM s"); rep(8000, `INSERT INTO lines(doc,item,qty,after) SELECT 90000+1+n%2000, ${it}, 1000, 1000 FROM s`);
+  const { access_token: t } = await link(sales), q = async a => { const was = sql('SELECT rn FROM ai_links ORDER BY id DESC LIMIT 1')[0].rn, r = await use(t, 'search_moves', a); return { ...r, n: sql('SELECT rn FROM ai_links ORDER BY id DESC LIMIT 1')[0].rn - was }; };
+  for (const a of [{ to: day(-1000) }, { from: '2020-01-01' }, { type: 'in' }, { q: '没有', from: day(-60), to: day(0) }, { q: '没有', to: day(-500) }]) { const r = await q(a); assert.ok(!r.bad, r.text); assert.ok(r.n < 2500, JSON.stringify(a) + ' 读了 ' + r.n); }
+  const r = await q({ to: day(-1000) }); assert.ok(r.o.结果.length === 50 && r.o.结果.every((x, i, l) => x.日期 <= day(-1000) && (!i || x.日期 <= l[i - 1].日期))); assert.ok((await q({ q: '供', from: '2020-01-01', to: day(0) })).bad); const p = await q({ q: '供70', from: day(-90) }); assert.match(p.o.说明, /只找了/); assert.ok(p.o.结果.length);
+  assert.ok((await q({ q: '没有' })).n < 15000);
 });
 test('该断的时候都会断：自己断、改权限、停用、改密码、关掉开关；一个人最多 5 个', async () => {
   const mine = async c => (await c.ok('/api/ai')).links, a = await link(staff), l = (await mine(staff)).find(x => !x.bad); assert.ok((await mine(viewer)).every(x => x.name === 'viewer')); assert.equal((await viewer.post('/api/ai/del', { id: l.id, made: l.made })).s, 404); assert.ok((await mine(root)).some(x => x.name === 'staff'));
@@ -105,5 +129,10 @@ test('该断的时候都会断：自己断、改权限、停用、改密码、�
   await root.ok('/api/user', { id: uid('staff'), role: 'viewer', off: false }); assert.equal(await works(six[5].access_token), 401); assert.equal(sql('SELECT count(*) n FROM ai_links WHERE user=?', uid('staff'))[0].n, 0);
   const s = await link(sales); await sales.ok('/api/password', { old: await sales.pass('sales', PASS), pass: sales.fresh('sales', 'new ' + PASS) }); assert.equal(await works(s.access_token), 401);
   const s2 = await link(sales); await root.ok('/api/user', { id: uid('sales'), role: 'sales', off: true }); assert.equal(await works(s2.access_token), 401);
-  const r = await link(root); assert.equal(await works(r.access_token), 200); await root.ok('/api/ai/on', { on: false }); assert.equal(await works(r.access_token), 401); assert.equal((await renew(r.refresh_token)).s, 400); assert.equal((await mine(root)).length, 0); await root.ok('/api/ai/on', { on: true }); assert.equal(await works(r.access_token), 401);
+  const r = await link(root); assert.equal(await works(r.access_token), 200); const idle = (await link(root)).access_token; sql('UPDATE ai_links SET seen=seen-14*86400000 WHERE id=(SELECT max(id) FROM ai_links) RETURNING 1'); assert.equal(await works(idle), 401); // 14 天没查过
+  await root.ok('/api/ai/on', { on: false }); assert.equal(await works(r.access_token), 401); assert.equal((await renew(r.refresh_token)).s, 400); assert.equal((await mine(root)).length, 0); await root.ok('/api/ai/on', { on: true }); assert.equal(await works(r.access_token), 401);
+});
+test('踢下线时说清还有几条 AI 连接；删掉 AI 的提醒要记进安全记录', async () => {
+  await root.ok('/api/ai/on', { on: true, all: true }); await link(viewer); const x = (await root.ok('/api/notices')).rows.find(r => r.id.startsWith('ai:')); await root.ok('/api/notices/read', { ids: [x.id], gone: true }); assert.ok(sql("SELECT 1 FROM audit WHERE act='删掉安全提醒' AND detail='AI 连接'").length);
+  const s = (await root.ok('/api/sessions')).sessions.find(s => s.name === 'viewer'); assert.equal((await root.ok('/api/session/kick', { id: s.id, made: s.made })).ai, 1);
 });
