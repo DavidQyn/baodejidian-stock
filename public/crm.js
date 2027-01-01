@@ -140,10 +140,10 @@ TABLE.enquiries = () => {
 };
 const crmKeepTabs = el => { const x = $('ul', el)?.scrollLeft; el.innerHTML = crmEnqTabs(); if (x) $('ul', el).scrollLeft = x; };
 const crmEnquiries = () => {
-  if (K.enquiries && !K.enquiries.length) return head('', '') + section(empty('还没有询价', '客户来问价时记在这里，到了跟进的日子会提醒。', `${btn('新增询价', 'crm-enq-new', { kind: 'primary' })}${K.customers && !K.customers.length ? crmDemoBtn() : ''}`));
+  if (K.enquiries && !K.enquiries.length) return head('', '') + webInbox() + section(empty('还没有询价', '客户来问价时记在这里，到了跟进的日子会提醒。', `${btn('新增询价', 'crm-enq-new', { kind: 'primary' })}${K.customers && !K.customers.length ? crmDemoBtn() : ''}`));
   if (!K.enquiries && K.errAt) return crmWait();
   const open = (K.enquiries || []).filter(e => crmOpen(e.status)), due = open.filter(e => e.next && e.next <= D.today).length;
-  return head(K.enquiries ? `${open.length} 条没结束${due ? `，${due} 条该跟进了` : ''}。` : '正在读取', actions([btn('新增询价', 'crm-enq-new', { kind: 'primary' })])) + crmNote()
+  return head(K.enquiries ? `${open.length} 条没结束${due ? `，${due} 条该跟进了` : ''}。` : '正在读取', actions([btn('新增询价', 'crm-enq-new', { kind: 'primary' })])) + webInbox() + crmNote()
     + section(stack(`<div id="crm-tabs">${crmEnqTabs()}</div>`, `<div id="crm-enq" role="tabpanel" aria-label="询价">${listBar('enquiries', '搜单号、内容、客户')}<div id="list">${TABLE.enquiries()}</div></div>`));
 };
 VIEW.enquiries = () => (subId ? crmEnquiry() : crmEnquiries());
