@@ -30,7 +30,7 @@ const newPass = async (keys, name, v) => {
 /* ---------- 限制试密码 ---------- */
 // 先只读一次：已经锁住的直接拒绝，一行都不写，免得被人拿来耗光当天的写入额度。没锁的再原子加一，很多请求同时来也不会一起漏过去
 // who 有值时，刚被锁的那一次记进安全记录。返回每一项现在是第几次
-async function limit(d, pairs, who, wait = WAIT, say = '输错次数太多，请 15 分钟后再试') {
+export async function limit(d, pairs, who, wait = WAIT, say = '输错次数太多，请 15 分钟后再试') {
   const now = Date.now(), old = now - wait, k = await Promise.all(pairs.map(p => sha(p[0]))), max = new Map(k.map((x, i) => [x, pairs[i][1]])), json = JSON.stringify(k), stop = () => new Bad(say, 429);
   if ((await d.all('SELECT k, n FROM tries WHERE k IN (SELECT value FROM json_each(?)) AND t>=?', json, old)).some(r => r.n > max.get(r.k))) throw stop();
   const rows = await d.all(`INSERT INTO tries(k,n,t) SELECT value,1,?2 FROM json_each(?1) WHERE 1 ON CONFLICT(k) DO UPDATE SET n=CASE WHEN t<?3 THEN 1 ELSE n+1 END, t=CASE WHEN t<?3 THEN ?2 ELSE t END RETURNING k, n`, json, now, old), n = new Map(rows.map(r => [r.k, r.n]));

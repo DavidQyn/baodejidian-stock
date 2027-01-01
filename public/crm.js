@@ -14,10 +14,10 @@ const crmBlank = () => ({ customers: null, contacts: new Map(), enquiries: null,
 let K = crmBlank(); // one：正在看的那个客户或那条询价；peek：客户名单右边打开的预览
 Object.assign(LIST, {
   customers: { q: '', st: '', sort: 'name', dir: 1, page: 1, per: 20, unit: '个', reset: { st: '' } },
-  enquiries: { q: '', tab: '', cust: '', next: '', sort: 'id', dir: -1, page: 1, per: 20, unit: '条', reset: { cust: '', next: '' } },
+  enquiries: { q: '', tab: '', cust: '', who: '', next: '', sort: 'id', dir: -1, page: 1, per: 20, unit: '条', reset: { cust: '', who: '', next: '' } },
 });
 PAGES.splice(PAGES.findIndex(p => p[0] === '设置'), 0, ['客户', [['customers', '客户', 'crm'], ['enquiries', '询价', 'crm']]]);
-ON_LOGOUT.push(() => { K = crmBlank(); Object.assign(LIST.customers, { q: '', st: '', page: 1 }); Object.assign(LIST.enquiries, { q: '', tab: '', cust: '', next: '', page: 1 }); });
+ON_LOGOUT.push(() => { K = crmBlank(); Object.assign(LIST.customers, { q: '', st: '', page: 1 }); Object.assign(LIST.enquiries, { q: '', tab: '', cust: '', who: '', next: '', page: 1 }); });
 
 const crmOn = () => D && (page === 'customers' || page === 'enquiries') && can('crm');
 let crmSeq = 0;
@@ -122,13 +122,13 @@ function crmCustomer() {
 const crmEnqCols = brief => [
   { t: '单号', td: 'pf-m-nowrap', c: e => `${crmLink('enquiries', e.id, e.no)}${small(stamp(e.ts).slice(0, 10))}` },
   { t: '询价内容', mod: brief ? '' : 'pf-m-width-30', c: e => esc(e.title) + (brief ? '' : small(crmLink('customers', e.customer, e.customer_name))) },
-  { t: '状态', c: e => crmLabel(e.status) }, { t: '下次跟进', td: 'pf-m-nowrap', c: crmNext },
+  { t: '状态', c: e => crmLabel(e.status) }, { t: '负责人', td: 'pf-m-nowrap', c: e => (e.owner ? esc(e.owner) : crmOpen(e.status) ? label('没人接手', 'orange') : '') }, { t: '下次跟进', td: 'pf-m-nowrap', c: crmNext },
   { t: '报价期限', td: 'pf-m-nowrap', c: e => `${esc(e.due)}${(e.status === 'new' || e.status === 'quoting') && e.due && e.due < D.today ? ' ' + status('过期', 'danger') : ''}` },
   ...(can('money') ? [{ t: '报价金额', td: 'pf-m-nowrap', c: e => crmYuan(e.amount) }] : []),
 ];
 FILTERS.enquiries = () => [{ key: 'cust', t: '客户', options: [['', '全部客户'], ...new Map((K.enquiries || []).map(e => [String(e.customer), e.customer_name]))].sort((a, b) => (a[0] ? b[0] ? collator.compare(a[1], b[1]) : 1 : -1)) },
-  { key: 'next', t: '跟进', options: [['', '全部'], ['due', '今天和过期的'], ['none', '没定下次跟进']] }, { key: 'order', t: '排序', options: [['-id', '最新的在前'], ['next', '按下次跟进'], ['due', '按报价期限']] }];
-const crmEnqRows = () => { const s = LIST.enquiries; return (K.enquiries || []).filter(e => (!s.cust || String(e.customer) === s.cust) && (!s.next || (crmOpen(e.status) && (s.next === 'none' ? !e.next : e.next && e.next <= D.today))) && crmHit(s.q, e.no, e.title, e.customer_name)); };
+  { key: 'who', t: '负责人', options: [['', '全部'], ['me', '我负责的'], ['none', '没人接手的']] }, { key: 'next', t: '跟进', options: [['', '全部'], ['due', '今天和过期的'], ['none', '没定下次跟进']] }, { key: 'order', t: '排序', options: [['-id', '最新的在前'], ['next', '按下次跟进'], ['due', '按报价期限']] }];
+const crmEnqRows = () => { const s = LIST.enquiries; return (K.enquiries || []).filter(e => (!s.cust || String(e.customer) === s.cust) && (!s.who || (s.who === 'me' ? e.owner === D.me.name : !e.owner && crmOpen(e.status))) && (!s.next || (crmOpen(e.status) && (s.next === 'none' ? !e.next : e.next && e.next <= D.today))) && crmHit(s.q, e.no, e.title, e.customer_name)); };
 ROWS.enquiries = () => { const s = LIST.enquiries; return sorted(crmEnqRows().filter(e => !s.tab || e.status === s.tab), s); };
 const crmEnqTabs = () => {
   const rows = crmEnqRows(), now = LIST.enquiries.tab, tabs = [['', '全部'], ...Object.entries(CRM_ST).map(([k, v]) => [k, v[0]])];
@@ -136,14 +136,14 @@ const crmEnqTabs = () => {
 };
 TABLE.enquiries = () => {
   const r = ROWS.enquiries(), s = LIST.enquiries, tabs = $('#crm-tabs'); if (tabs) crmKeepTabs(tabs);
-  return table('询价', crmEnqCols(), K.enquiries && slice(r, s), { grid: 'lg', none: s.q || s.cust || s.next ? noMatch('enquiries') : empty('这里还没有询价', s.tab ? '换个状态看看。' : '', '', { size: 'pf-m-sm' }) }) + (K.enquiries ? pager('enquiries', s, r.length, true) : '') + (K.more ? small('询价很多，这里只列没结束的和最近的 1000 条。') : '');
+  return table('询价', crmEnqCols(), K.enquiries && slice(r, s), { grid: 'lg', none: s.q || s.cust || s.who || s.next ? noMatch('enquiries') : empty('这里还没有询价', s.tab ? '换个状态看看。' : '', '', { size: 'pf-m-sm' }) }) + (K.enquiries ? pager('enquiries', s, r.length, true) : '') + (K.more ? small('询价很多，这里只列没结束的和最近的 1000 条。') : '');
 };
 const crmKeepTabs = el => { const x = $('ul', el)?.scrollLeft; el.innerHTML = crmEnqTabs(); if (x) $('ul', el).scrollLeft = x; };
 const crmEnquiries = () => {
   if (K.enquiries && !K.enquiries.length) return head('', '') + webInbox() + section(empty('还没有询价', '客户来问价时记在这里，到了跟进的日子会提醒。', `${btn('新增询价', 'crm-enq-new', { kind: 'primary' })}${K.customers && !K.customers.length ? crmDemoBtn() : ''}`));
   if (!K.enquiries && K.errAt) return crmWait();
   const open = (K.enquiries || []).filter(e => crmOpen(e.status)), due = open.filter(e => e.next && e.next <= D.today).length;
-  return head(K.enquiries ? `${open.length} 条没结束${due ? `，${due} 条该跟进了` : ''}。` : '正在读取', actions([btn('新增询价', 'crm-enq-new', { kind: 'primary' })])) + webInbox() + crmNote()
+  return head(K.enquiries ? `${open.length} 条没结束${due ? `，${due} 条该跟进了` : ''}。` : '正在读取', actions([btn('新增询价', 'crm-enq-new', { kind: 'primary' }), can('admin') ? btn('提醒时间', 'crm-late') : ''].filter(Boolean))) + webInbox() + crmNote()
     + section(stack(`<div id="crm-tabs">${crmEnqTabs()}</div>`, `<div id="crm-enq" role="tabpanel" aria-label="询价">${listBar('enquiries', '搜单号、内容、客户')}<div id="list">${TABLE.enquiries()}</div></div>`));
 };
 VIEW.enquiries = () => (subId ? crmEnquiry() : crmEnquiries());
@@ -155,14 +155,15 @@ const crmSteps = s => {
     return `<li class="${X}__step pf-m-${kind}" role="listitem" aria-label="${CRM_ST[k][0]}，${i < at || s === 'won' ? '做完了' : i > at ? '还没到' : '现在在这一步'}" ${i === at ? 'aria-current="step"' : ''}><div class="${X}__step-connector"><span class="${X}__step-icon">${ic ? icon(ic) : ''}</span></div><div class="${X}__step-main"><div class="${X}__step-title">${CRM_ST[k][0]}</div></div></li>`;
   }).join('')}</ol>`;
 };
+const crmSpan = ms => { const m = Math.max(0, Math.floor(ms / 60000)); return m < 60 ? `${m} 分钟` : m < 2880 ? `${Math.floor(m / 60)} 小时` : `${Math.floor(m / 1440)} 天`; };
 function crmEnquiry() {
   const e = K.one; if (e?.at !== page + '/' + subId) return crmWait();
   const st = (t, s, kind) => btn(t, 'crm-status', { kind, data: { s } }), order = crmCanOrder() && !e.customer_off ? btn('转成订单', 'crm-to-order', { kind: e.status === 'won' && !e.orders.length ? 'primary' : 'secondary' }) : '';
   const make = can('money') && !e.customer_off ? btn('做报价', 'crm-quote', { kind: 'primary' }) : '', acts = { new: [make || st('开始报价', 'quoting', 'primary'), st('记报价', 'quoted')], quoting: [make, st('记报价', 'quoted', make ? 'secondary' : 'primary')], quoted: [st('成交了', 'won', 'primary'), order], won: [order], lost: [st('重新报价', 'quoting')] }[e.status];
-  return crmHead(e.no, crmLabel(e.status), esc(e.title), actions([...acts, menuToggle('更多操作', 'crmenq')].filter(Boolean)))
+  return crmHead(e.no, crmLabel(e.status), esc(e.title), actions([!e.owner && crmOpen(e.status) ? btn('接手', 'crm-own', { data: { to: D.me.name } }) : '', ...acts, menuToggle('更多操作', 'crmenq')].filter(Boolean)))
     + (e.orders.length && e.status !== 'won' ? section(alertBox('info', '这条询价已经有订单了', `单号 ${e.orders.map(o => esc(o.no)).join('、')}。要是谈成了，可以把状态改成“已成交”。`, link('改成已成交', 'crm-status', { s: 'won' }))) : '')
     + section(stack(`<div class="pf-v6-c-card"><div class="pf-v6-c-card__body">${crmSteps(e.status)}</div></div>`, grid([
-      [card('资料', stack(describe([['客户', crmLink('customers', e.customer, e.customer_name)], ['联系人', esc(e.contact)], ['电话', crmTel(e.phone)], ['下次跟进', crmNext(e)], ['报价期限', esc(e.due)], ['报价金额', crmYuan(e.amount)], ['报价单', e.quotes.map(q => `<a href="#quotes/${q.id}">${esc(q.no)}</a> ${quoteLabel(q)}`).join('<br>')], ['订单', e.orders.map(o => `<a href="#orders/${o.id}">${esc(o.no)}</a>`).join('<br>')], ['录入', `${esc(e.user)}，${stamp(e.ts)}`]]), e.detail ? describe([['详细要求', crmLines(e.detail)]], '') : '')), 'pf-m-7-col-on-xl'],
+      [card('资料', stack(describe([['客户', crmLink('customers', e.customer, e.customer_name)], ['联系人', esc(e.contact)], ['电话', crmTel(e.phone)], ['下次跟进', crmNext(e)], ['报价期限', esc(e.due)], ['报价金额', crmYuan(e.amount)], ['报价单', e.quotes.map(q => `<a href="#quotes/${q.id}">${esc(q.no)}</a> ${quoteLabel(q)}`).join('<br>')], ['订单', e.orders.map(o => `<a href="#orders/${o.id}">${esc(o.no)}</a>`).join('<br>')], ['负责人', e.owner ? `${esc(e.owner)}${e.giver ? small(`${esc(e.giver)}转来的`) : ''}` : crmOpen(e.status) ? label('没人接手', 'orange') : ''], ['收到', e.web ? `官网，${stamp(e.got)}` : stamp(e.got)], ['第一次回复', e.replied ? `${esc(e.replier)}，${stamp(e.replied)}${small(`收到后 ${crmSpan(e.replied - e.got)}`)}` : crmOpen(e.status) && e.took ? '还没回复' : ''], ['录入', `${esc(e.user)}，${stamp(e.ts)}`]]), e.detail ? describe([['详细要求', crmLines(e.detail)]], '') : '')), 'pf-m-7-col-on-xl'],
       [card('跟进记录', crmFollows(e)), 'pf-m-5-col-on-xl'],
       card('图纸', crmDrawings(e)),
     ], 'pf-m-all-12-col')));
@@ -173,10 +174,11 @@ function crmFollows(k) {
   const cust = !!k.customer?.id, X = 'pf-v6-c-data-list';
   return stack(btn('写跟进', 'crm-follow'), k.follows.length ? `<ul class="${X}" role="list" aria-label="跟进记录">${k.follows.map(f => `<li class="${X}__item"><div class="${X}__item-row"><div class="${X}__item-content"><div class="${X}__cell"><p>${crmLines(f.text)}</p>${small(`${esc(f.user)}，${stamp(f.ts)}${cust && f.enquiry ? `，${crmLink('enquiries', f.enquiry, f.enquiry_no)}` : ''}`)}</div></div></div></li>`).join('')}</ul>` : '<p>还没有记录。打过电话、发过报价，都可以记一笔。</p>', k.more ? btn('看更早的', 'crm-follow-more', { kind: 'link' }) : '');
 }
+const crmTick = (name, text, help, on) => { const id = newId(); return `<div class="pf-v6-c-check"><input class="pf-v6-c-check__input" type="checkbox" id="${id}" name="${name}" value="1" ${on ? 'checked' : ''} aria-describedby="${id}-d"><label class="pf-v6-c-check__label" for="${id}">${esc(text)}</label><span class="pf-v6-c-check__description" id="${id}-d">${esc(help)}</span></div>`; };
 function crmFollowForm() {
   const k = K.one, enq = page === 'enquiries', key = newKey();
-  formModal('写跟进', field('text', '说了什么、做了什么', { need: 1, area: 1, attrs: 'maxlength="1000" rows="4"' }) + (enq && crmOpen(k.status) ? field('next', '下次跟进', { type: 'date', value: k.next > D.today ? k.next : '', attrs: `min="${D.today}"`, help: '到那天会提醒。不填就不提醒。' }) : ''), '保存', async (v, f, L) => {
-    await call('/api/follow', { key, text: v.text, ...(enq ? { enquiry: k.id } : { customer: k.customer.id }), ...(v.next === undefined ? {} : { next: v.next }) }); DONE(L, '记下了'); crmLoad();
+  formModal('写跟进', field('text', '说了什么、做了什么', { need: 1, area: 1, attrs: 'maxlength="1000" rows="4"' }) + (enq && crmOpen(k.status) ? field('next', '下次跟进', { type: 'date', value: k.next > D.today ? k.next : '', attrs: `min="${D.today}"`, help: '到那天会提醒。不填就不提醒。' }) : '') + (enq ? crmTick('replied', '这次已经回复客户', '勾上会记下谁在什么时候回复的。', !k.replied) : ''), '保存', async (v, f, L) => {
+    await call('/api/follow', { key, text: v.text, ...(enq ? { enquiry: k.id, replied: !!v.replied } : { customer: k.customer.id }), ...(v.next === undefined ? {} : { next: v.next }) }); DONE(L, '记下了'); crmLoad();
   });
 }
 
@@ -340,7 +342,7 @@ document.addEventListener('keydown', e => {
 /* ---------- 菜单和点按 ---------- */
 const crmCust = id => (K.one?.customer?.id === Number(id) ? { ...K.one.customer, open: 0 } : K.customers?.find(c => c.id === Number(id)));
 MENUS.crmcust = (id, here) => { const c = crmCust(id); return [[here ? null : { t: '打开客户页', act: 'go', data: { to: 'customers/' + id } }, !c.off && { t: '新增询价', act: 'crm-enq-new', data: { customer: id } }, crmCanOrder() && !c.off && { t: '新增订单', act: 'crm-order', data: { customer: id } }, '-', { t: c.off ? '重新启用' : '停用', act: 'crm-cust-off', data: { id }, sub: c.off ? '' : '停用后不能再选它，记录都留着' }, { t: '删除', act: 'crm-cust-del', data: { id }, danger: true }]]; };
-MENUS.crmenq = () => { const e = K.one; return [[{ t: '修改', act: 'crm-enq-edit' }, '-', ...Object.keys(CRM_ST).filter(s => s !== e.status).map(s => ({ t: `改成${CRM_ST[s][0]}`, act: 'crm-status', data: { s } })), '-', { t: '删除', act: 'crm-enq-del', danger: true }]]; };
+MENUS.crmenq = () => { const e = K.one, mine = e.owner === D.me.name, boss = can('admin'); return [[{ t: '修改', act: 'crm-enq-edit' }, (boss || mine) && { t: e.owner ? '转给同事' : '交给同事', act: 'crm-give' }, (boss || mine) && e.owner && crmOpen(e.status) && { t: '放回去，等人接手', act: 'crm-own', data: { to: '' } }, '-', ...Object.keys(CRM_ST).filter(s => s !== e.status).map(s => ({ t: `改成${CRM_ST[s][0]}`, act: 'crm-status', data: { s } })), '-', { t: '删除', act: 'crm-enq-del', danger: true }]]; };
 MENUS.crmdraw = id => [[{ t: '看全部版本', act: 'crm-draw', data: { id } }, { t: '传新版', act: 'crm-up', data: { id } }, { t: '修改图号和图名', act: 'crm-draw-edit', data: { id } }, ...(can('admin') ? ['-', { t: '删除', act: 'crm-draw-del', data: { id }, danger: true }] : [])]];
 Object.assign(ACT, {
   'crm-reload': () => { K.errAt = ''; draw(); return crmLoad(); },
@@ -357,7 +359,15 @@ Object.assign(ACT, {
   'crm-enq-del': () => confirmBox(`删除 ${K.one.no}？`, '有跟进、图纸或订单的不能删，可以改成“未成交”。', '删除', async () => { await call('/api/enquiry/delete', { id: K.one.id }); K.enquiries = null; toast('success', '已删除'); location.hash = 'enquiries'; }, 'danger'),
   'crm-status': b => crmStatusForm(b.dataset.s), 'crm-follow': crmFollowForm,
   async 'crm-follow-more'() { const k = K.one, r = await call(`/api/follows?${page === 'enquiries' ? 'enquiry=' + k.id : 'customer=' + k.customer.id}&before=${k.follows.at(-1).id}`); k.follows.push(...r.rows); k.more = r.more; draw(); },
-  'crm-quote': () => quoteNew({ customer: K.one.customer, enquiry: K.one.id, title: K.one.title }), 'crm-order': b => orderNew({ customer: Number(b.dataset.customer) }), 'crm-to-order': () => orderNew({ customer: K.one.customer, enquiry: K.one.id, title: K.one.title }),
+  // 别人在办的，先提醒一句，免得两个人同时报价
+  'crm-quote'() { const e = K.one, go = () => quoteNew({ customer: e.customer, enquiry: e.id, title: e.title }); if (e.owner && e.owner !== D.me.name) confirmBox(`${e.owner}正在办这条询价`, '可能已经在报价了，先问一下，免得客户收到两份。', '还是我来做', async () => { setTimeout(go, 350); }); else go(); },
+  async 'crm-own'(b) { const e = K.one, to = b.dataset.to; try { await call('/api/enquiry/owner', { id: e.id, from: e.owner, to }); toast('success', to ? '您接手了，别人会看到' : '放回去了，会提醒大家接手'); } finally { K.enquiries = null; crmLoad(); } },
+  async 'crm-give'() {
+    const e = K.one, { names } = await call('/api/enquiry/people'), others = names.filter(n => n !== e.owner); if (!others.length) return toast('info', '没有别的同事能管询价，请先在账号管理里加');
+    formModal('转给同事', field('to', '转给谁', { need: 1, options: [['', '请选择'], ...others.map(n => [n, n])], help: '对方会收到通知，“安全记录”里也会记下来。' }), '转交', async (v, f, L) => { await call('/api/enquiry/owner', { id: e.id, from: e.owner, to: v.to }); DONE(L, `已转给${v.to}`); K.enquiries = null; crmLoad(); });
+  },
+  async 'crm-late'() { const { late } = await call('/api/web/list'); formModal('没人接手时再提醒', field('hours', '过几小时再提醒', { need: 1, value: late, attrs: 'inputmode="numeric" autocomplete="off" maxlength="2"', help: '新询价一来就通知所有能管询价的人。过了这个时间还没人接手，再提醒一次。' }), '保存', async (v, f, L) => { await call('/api/enquiry/late', { hours: Number(num(v.hours)) }); DONE(L, '改好了'); }, { check: v => ({ hours: !/^([1-9]|[1-6]\d|7[0-2])$/.test(num(v.hours)) && '请填 1 到 72 的整数' }) }); },
+  'crm-order': b => orderNew({ customer: Number(b.dataset.customer) }), 'crm-to-order': () => orderNew({ customer: K.one.customer, enquiry: K.one.id, title: K.one.title }),
   'crm-draw': b => crmDrawView(crmDraw(b.dataset.id)), 'crm-draw-edit': b => crmDrawForm(crmDraw(b.dataset.id)), 'crm-get': crmDownload,
   'crm-draw-del'(b) { const w = crmDraw(b.dataset.id); confirmBox(`删除 ${w.no}？`, `会连同全部 ${w.files.length} 个版本一起删掉，找不回来。`, '删除', async () => { await call('/api/drawing/delete', { id: w.id }); toast('success', '已删除'); crmLoad(); }, 'danger'); },
   'crm-up'(b) { closeIf(b); crmUpload(b.dataset.id ? crmDraw(b.dataset.id) : null); }, 'crm-file': b => $('[data-crm-file]', b.closest('.pf-v6-c-backdrop')).click(),

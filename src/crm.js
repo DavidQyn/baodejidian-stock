@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // 客户、询价、图纸。联系方式、询价内容、跟进记录和图纸文件都加密后再存
-import { Bad, alarm, NO, audit, cents, day, has, intId, isErr, keyOf, like, noPrefix, text, today } from './lib.js';
+import { Bad, CAPS, alarm, NO, audit, cents, day, has, intId, isErr, keyOf, like, noPrefix, text, today } from './lib.js';
 import { open, openBytes, seal, sealBytes } from './vault.js';
 
 export const schema = [['crm-1', [
@@ -27,6 +27,10 @@ export const schema = [['crm-1', [
   // 下面两张不进备份文件。uploads 是还没传完的；drawing_chunks 是加密后的文件内容
   `CREATE TABLE uploads(file TEXT PRIMARY KEY, customer INTEGER NOT NULL, enquiry INTEGER, drawing INTEGER, no TEXT NOT NULL, title TEXT NOT NULL, name_x TEXT NOT NULL, ext TEXT NOT NULL, size INTEGER NOT NULL, parts INTEGER NOT NULL, hashes TEXT NOT NULL, sha TEXT NOT NULL, note_x TEXT NOT NULL DEFAULT '', user TEXT NOT NULL, ts INTEGER NOT NULL)`,
   `CREATE TABLE drawing_chunks(id INTEGER PRIMARY KEY, file TEXT NOT NULL, seq INTEGER NOT NULL, size INTEGER NOT NULL, data BLOB NOT NULL, UNIQUE(file, seq))`,
+]], ['crm-4', [
+  // owner 是谁在办，空着就是没人接手；got 是官网收到的时间，took 是接手的时间，giver 是谁转过来的；replied、replier 是第一次回复客户的时间和人
+  `ALTER TABLE enquiries ADD COLUMN owner TEXT NOT NULL DEFAULT ''`, `ALTER TABLE enquiries ADD COLUMN got INTEGER`, `ALTER TABLE enquiries ADD COLUMN took INTEGER`, `ALTER TABLE enquiries ADD COLUMN giver TEXT NOT NULL DEFAULT ''`,
+  `ALTER TABLE enquiries ADD COLUMN replied INTEGER`, `ALTER TABLE enquiries ADD COLUMN replier TEXT NOT NULL DEFAULT ''`,
 ]]];
 export const tables = ['customers', 'enquiries', 'follows', 'drawings', 'drawing_files'];
 
@@ -43,10 +47,26 @@ export async function readCustomer(d, env, id) {
   return { id: c.id, name: c.name, off: !!c.off, demo: !!c.demo, rev: c.rev, user: c.user, ts: c.ts, ...Object.fromEntries(FIELDS.map((k, i) => [k, v[i]])) };
 }
 
+/* ---------- 谁在办 ---------- */
+const CRM_ROLES = Object.keys(CAPS).filter(r => CAPS[r].includes('crm')).map(r => `'${r}'`).join(','), people = d => d.all(`SELECT name FROM users WHERE off=0 AND role IN (${CRM_ROLES}) ORDER BY name`);
+// 从收到到现在多久，在数据库里算，和改动一起记进审计日志
+const SINCE = "(SELECT CASE WHEN m<60 THEN m||' 分钟' WHEN m<2880 THEN (m/60)||' 小时' ELSE (m/1440)||' 天' END FROM (SELECT MAX(0,CAST((?1-COALESCE(got,ts))/60000 AS INTEGER)) m))";
+export const logIn = table => (d, by, act, detail, cond, ...a) => d.q(`INSERT INTO audit(ts,user,ip,place,agent,act,detail) SELECT ?1,?2,?3,?4,?5,?6,${detail} FROM ${table} WHERE ${cond}`, Date.now(), by.name || '', by.ip || '', by.place || '', by.agent || '', act, ...a);
+const logOn = logIn('enquiries');
+// 多久没人接手算太久，再提醒一次。管理员可以改
+export const lateHours = async d => Number((await d.one("SELECT v FROM meta WHERE k='crm_late'"))?.v) || 2;
+// 放进 batch：没人接手的，谁先动手就归谁；reply 是回复了客户，第一次回复的时间和人记下来。都进审计日志
+export const handle = (d, by, id, reply = false) => [
+  logOn(d, by, '接手询价', `no||'，收到后 '||${SINCE}`, "id=?7 AND owner=''", id),
+  ...(reply ? [logOn(d, by, '回复询价', `no||CASE WHEN replied IS NULL THEN '，收到后 '||${SINCE}||'第一次回复' ELSE '' END`, 'id=?7', id)] : []),
+  d.q("UPDATE enquiries SET owner=CASE WHEN owner='' THEN ?1 ELSE owner END, took=CASE WHEN owner='' THEN ?2 ELSE took END, giver=CASE WHEN owner='' THEN '' ELSE giver END, replier=CASE WHEN ?3 AND replied IS NULL THEN ?1 ELSE replier END, replied=CASE WHEN ?3 THEN COALESCE(replied,?2) ELSE replied END WHERE id=?4", by.name, Date.now(), reply ? 1 : 0, id),
+];
+export const took = (d, by, key) => logOn(d, by, '收下官网询价', `no||'，收到后 '||${SINCE}`, 'key=?7', key);
+
 const MAX_ROWS = 1000;
 // 询价列表：没结束的排前面。金额只给能看价格的人
 async function enquiryRows(d, me, cond, ...a) {
-  const rows = await d.all(`SELECT e.id, e.no, e.customer, c.name customer_name, e.title, e.status, e.due, e.next, e.demo, e.user, e.ts${has(me, 'money') ? ', e.amount' : ''} FROM enquiries e JOIN customers c ON c.id=e.customer WHERE ${cond} ORDER BY e.status NOT IN ${OPEN}, e.id DESC LIMIT ${MAX_ROWS + 1}`, ...a);
+  const rows = await d.all(`SELECT e.id, e.no, e.customer, c.name customer_name, e.title, e.status, e.due, e.next, e.owner, e.demo, e.user, e.ts${has(me, 'money') ? ', e.amount' : ''} FROM enquiries e JOIN customers c ON c.id=e.customer WHERE ${cond} ORDER BY e.status NOT IN ${OPEN}, e.id DESC LIMIT ${MAX_ROWS + 1}`, ...a);
   return rows.map(r => ({ ...r, demo: !!r.demo, ...('amount' in r ? { amount: r.amount == null ? null : r.amount / 100 } : {}) }));
 }
 async function followRows(d, env, cond, id, before) {
@@ -127,11 +147,31 @@ export const routes = {
   }],
   'GET /api/enquiry': ['crm', async ({ d, env, url, me }) => {
     const id = intId(url.searchParams.get('id')), [e] = await enquiryRows(d, me, 'e.id=?', id); if (!e) throw new Bad('找不到这条询价', 404);
-    const raw = await d.one('SELECT detail_x, rev, key FROM enquiries WHERE id=?', id);
+    const raw = await d.one('SELECT detail_x, rev, key, got, took, giver, replied, replier FROM enquiries WHERE id=?', id);
     const [detail, customer, follows, drawings, space, orders, quotes] = await Promise.all([open(env, 'enquiries.detail', raw.detail_x, raw.key), readCustomer(d, env, e.customer), followRows(d, env, 'f.enquiry=?', id), drawingRows(d, env, 'w.enquiry=?', id), usage(d), has(me, 'order') ? d.all('SELECT id, no, status FROM orders WHERE enquiry=? ORDER BY id', id) : [], has(me, 'money') ? d.all('SELECT id, no, status FROM quotes WHERE enquiry=? ORDER BY id', id) : []]);
-    return { ...e, detail, rev: raw.rev, contact: customer.contact, phone: customer.phone, customer_off: customer.off, follows: follows.rows, more: follows.more, drawings, space, orders, quotes };
+    return { ...e, detail, rev: raw.rev, got: raw.got ?? e.ts, web: raw.got != null, took: raw.took, giver: raw.giver, replied: raw.replied, replier: raw.replier, contact: customer.contact, phone: customer.phone, customer_off: customer.off, follows: follows.rows, more: follows.more, drawings, space, orders, quotes };
   }],
-  'POST /api/enquiry': ['crm', async ({ d, env, b, me }) => {
+  'GET /api/enquiry/people': ['crm', async ({ d }) => ({ names: (await people(d)).map(u => u.name) })],
+  'POST /api/enquiry/late': ['admin', async ({ d, b, by }) => {
+    const h = b.hours; if (!Number.isInteger(h) || h < 1 || h > 72) throw new Bad('请填 1 到 72 的整数', 400, { field: 'hours' });
+    await d.batch([d.q("INSERT INTO meta(k,v) VALUES('crm_late',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", String(h)), audit(d, by, '改询价提醒时间', `${h} 小时没人接手就再提醒`)]); return {};
+  }],
+  // 接手、转给同事、放回去。from 是页面上看到的负责人，两个人同时点时只有一个成功
+  'POST /api/enquiry/owner': ['crm', async ({ d, b, me, by }) => {
+    const id = intId(b.id), { from, to } = b; if (typeof from !== 'string' || typeof to !== 'string' || from === to) throw new Bad('提交的内容不对，请刷新页面');
+    if (!has(me, 'admin') && (from ? from !== me.name : to !== me.name)) throw new Bad(from ? `这条询价是${from.slice(0, 40)}在办，要由本人或管理员转出来` : '没人接手的，只能自己接手', 403);
+    if (to && !(await people(d)).some(u => u.name === to)) throw new Bad('这位同事不能管询价，或者账号停用了', 409, { field: 'to' });
+    const now = Date.now(), self = to === me.name;
+    try {
+      await d.batch([d.guard('EXISTS(SELECT 1 FROM enquiries WHERE id=? AND owner=?)', id, from), logOn(d, by, self ? '接手询价' : to ? '转交询价' : '放回询价', `no||?8||CASE WHEN ?9 THEN '，收到后 '||${SINCE} ELSE '' END`, 'id=?7', id, self ? (from ? `，原来是${from}在办` : '') : `，${from || '没人'}在办，${to ? '转给' + to : '放回去等人接手'}`, self && !from ? 1 : 0),
+        d.q('UPDATE enquiries SET owner=?, took=?, giver=? WHERE id=?', to, to ? now : null, to && !self ? me.name : '', id)]);
+    } catch (e) {
+      if (!isErr(e, 'guard')) throw e; const x = await d.one('SELECT owner FROM enquiries WHERE id=?', id); if (!x) throw new Bad('这条询价已经被删了', 404);
+      if (x.owner !== to) throw new Bad(x.owner ? `${x.owner}已经接手了` : '这条询价刚被放回去，请刷新后再看', 409);
+    }
+    return {};
+  }],
+  'POST /api/enquiry': ['crm', async ({ d, env, b, me, by }) => {
     const title = text(b.title, '询价内容', 100, true, 'title'), due = day(b.due, '报价期限', { future: true, empty: true, field: 'due' }), next = day(b.next, '下次跟进', { future: true, empty: true, field: 'next' });
     const plain = para(b.detail, '详细要求', 3000, false, 'detail'), money = has(me, 'money') && b.amount !== undefined, amount = money && String(b.amount ?? '').trim() ? cents(b.amount, '报价金额', 'amount') : null;
     if (b.id != null) {
@@ -143,17 +183,17 @@ export const routes = {
     const key = keyOf(b.key), old = () => d.one('SELECT id, no FROM enquiries WHERE key=?', key), customer = intId(b.customer, '客户'), p = noPrefix('XJ', today());
     const was = await old(); if (was) return was; const detail = await seal(env, 'enquiries.detail', plain, key);
     try {
-      const r = await d.run(`INSERT INTO enquiries(no,customer,title,due,next,detail_x,amount,user,ts,key) SELECT ${NO('enquiries')},id,?,?,?,?,?,?,?,? FROM customers WHERE id=? AND off=0`, p, p, title, due, next, detail, amount, me.name, Date.now(), key, customer);
+      const now = Date.now(), [r] = await d.batch([d.q(`INSERT INTO enquiries(no,customer,title,due,next,detail_x,amount,user,ts,key,owner,took) SELECT ${NO('enquiries')},id,?,?,?,?,?,?,?,?,?,? FROM customers WHERE id=? AND off=0`, p, p, title, due, next, detail, amount, me.name, now, key, me.name, now, customer), logOn(d, by, '新增询价', 'no', 'key=?7', key)]);
       if (!r.meta.changes) throw new Bad('这个客户已经停用或删掉了，请重新选', 409, { field: 'customer' });
     } catch (e) { if (!isErr(e, 'enquiries.key')) throw e; }
     return old();
   }],
-  'POST /api/enquiry/status': ['crm', async ({ d, env, b, me }) => {
+  'POST /api/enquiry/status': ['crm', async ({ d, env, b, me, by }) => {
     const id = intId(b.id), { from, status } = b; if (typeof status !== 'string' || typeof from !== 'string' || !Object.hasOwn(STATUS, status) || !Object.hasOwn(STATUS, from) || from === status) throw new Bad('状态不对，请刷新页面');
     const note = para(b.note, '说明', 1000, false, 'note'), over = status === 'won' || status === 'lost', next = over ? '' : b.next === undefined ? null : day(b.next, '下次跟进', { future: true, empty: true, field: 'next' });
     const amount = has(me, 'money') && String(b.amount ?? '').trim() ? cents(b.amount, '报价金额', 'amount') : null, key = crypto.randomUUID(), said = await seal(env, 'follows.text', `从“${STATUS[from]}”改成“${STATUS[status]}”${note ? '\n' + note : ''}`, key);
     try {
-      await d.batch([d.guard('EXISTS(SELECT 1 FROM enquiries WHERE id=? AND status=?)', id, from), d.q('UPDATE enquiries SET status=?, next=COALESCE(?,next), amount=COALESCE(?,amount), rev=rev+1 WHERE id=?', status, next, amount, id),
+      await d.batch([d.guard('EXISTS(SELECT 1 FROM enquiries WHERE id=? AND status=?)', id, from), ...handle(d, by, id, status === 'quoted'), logOn(d, by, '改询价状态', 'no||?8', 'id=?7', id, `，从“${STATUS[from]}”改成“${STATUS[status]}”`), d.q('UPDATE enquiries SET status=?, next=COALESCE(?,next), amount=COALESCE(?,amount), rev=rev+1 WHERE id=?', status, next, amount, id),
         d.q(`INSERT INTO follows(customer,enquiry,text_x,key,kind,user,ts) SELECT customer,id,?,?,'status',?,? FROM enquiries WHERE id=?`, said, key, me.name, Date.now(), id)]);
     } catch (e) {
       if (!isErr(e, 'guard')) throw e; const now = await d.one('SELECT status FROM enquiries WHERE id=?', id); if (!now) throw new Bad('这条询价已经被删了', 404);
@@ -171,10 +211,11 @@ export const routes = {
   'GET /api/follows': ['crm', async ({ d, env, url }) => {
     const p = url.searchParams, e = p.get('enquiry'); return followRows(d, env, `f.${e ? 'enquiry' : 'customer'}=?`, intId(e || p.get('customer')), Number(p.get('before')) || 0);
   }],
-  'POST /api/follow': ['crm', async ({ d, env, b, me }) => {
+  'POST /api/follow': ['crm', async ({ d, env, b, me, by }) => {
     const key = keyOf(b.key), said = await seal(env, 'follows.text', para(b.text, '跟进内容', 1000, true, 'text'), key), enquiry = b.enquiry == null || b.enquiry === '' ? null : intId(b.enquiry, '询价');
     const st = [enquiry ? d.q('INSERT INTO follows(customer,enquiry,text_x,key,user,ts) SELECT customer,id,?,?,?,? FROM enquiries WHERE id=?', said, key, me.name, Date.now(), enquiry) : d.q('INSERT INTO follows(customer,text_x,key,user,ts) SELECT id,?,?,?,? FROM customers WHERE id=?', said, key, me.name, Date.now(), intId(b.customer, '客户'))];
     if (enquiry && b.next !== undefined) st.push(d.q(`UPDATE enquiries SET next=?, rev=rev+1 WHERE id=? AND status IN ${OPEN}`, day(b.next, '下次跟进', { future: true, empty: true, field: 'next' }), enquiry));
+    if (enquiry && b.replied === true) st.push(...handle(d, by, enquiry, true));
     try { const [r] = await d.batch(st); if (!r.meta.changes) throw new Bad('这条记录已经被删了，请刷新页面', 404); } catch (e) { if (!isErr(e, 'follows.key')) throw e; }
     return {};
   }],
@@ -272,13 +313,19 @@ export const routes = {
 };
 
 /* ---------- 通知 ---------- */
+// 没人接手的提醒所有能管询价的人；有人接手后，只提醒负责人（拖久了管理员也会收到），别人看到“某某已接手”
 export async function notices(d, me) {
   if (!has(me, 'crm')) return [];
-  const t = today(), rows = await d.all(`SELECT e.id, e.no, e.title, e.status, e.next, c.name FROM enquiries e JOIN customers c ON c.id=e.customer WHERE (e.status IN ${OPEN} AND e.next<>'' AND e.next<=?) OR (e.status='new' AND e.ts<?) ORDER BY e.next='', e.next, e.id LIMIT 50`, t, Date.now() - 864e5);
-  return rows.map(e => {
-    const x = { text: `${e.name}，${e.title}`, hash: '#enquiries/' + e.id };
-    if (e.next && e.next < t) return { id: `crm-next-${e.id}-${e.next}-late`, level: 'danger', title: `该跟进了，原定 ${e.next}`, ...x };
-    if (e.next && e.next === t) return { id: `crm-next-${e.id}-${e.next}`, level: 'warning', title: '今天要跟进的询价', ...x };
-    return { id: `crm-new-${e.id}`, level: 'warning', title: '新询价超过 1 天还没处理', ...x };
-  });
+  const t = today(), now = Date.now(), DAY = 864e5, hours = await lateHours(d), on = `EXISTS(SELECT 1 FROM users u WHERE u.name=e.owner AND u.off=0 AND u.role IN (${CRM_ROLES}))`, rows = await d.all(`SELECT e.id, e.title, e.status, e.next, e.owner, e.took, e.giver, e.replied, COALESCE(e.got,e.ts) got, c.name, ${on} here FROM enquiries e JOIN customers c ON c.id=e.customer WHERE e.status IN ${OPEN} AND ((e.next<>'' AND e.next<=?1) OR (e.status='new' AND (e.owner='' OR e.ts<?2)) OR (e.status='quoting' AND e.replied IS NULL AND e.took<?2-?3) OR e.took>?2) ORDER BY e.next='', e.next, e.id DESC LIMIT 200`, t, now - DAY, DAY);
+  return rows.flatMap(e => {
+    const mine = e.owner === me.name, all = !e.here, boss = has(me, 'admin'), x = { text: `${e.name}，${e.title}${e.owner && !mine ? `，${e.owner}在办` : ''}`, hash: '#enquiries/' + e.id };
+    if (e.next && e.next < t && (mine || all || boss)) return { id: `crm-next-${e.id}-${e.next}-late`, level: 'danger', title: `该跟进了，原定 ${e.next}`, ...x };
+    if (e.next && e.next === t && (mine || all)) return { id: `crm-next-${e.id}-${e.next}`, level: 'warning', title: '今天要跟进的询价', ...x };
+    if (e.replied == null && e.got < now - DAY && (e.status === 'new' || e.took < now - 2 * DAY) && (mine || all || boss)) return { id: `crm-new-${e.id}`, level: 'warning', title: all ? '询价超过 1 天还没人接手' : '询价超过 1 天还没回复客户', ...x };
+    if (!e.owner && e.status === 'new' && e.got < now - hours * 3600e3) return { id: `crm-free-${e.id}-${e.got}-late`, level: 'danger', title: `询价超过 ${hours} 小时没人接手`, ...x };
+    if (!e.owner && e.status === 'new') return { id: `crm-free-${e.id}-${e.got}`, level: 'warning', title: '有询价等人接手', ...x };
+    if (e.took > now - DAY && !mine && e.owner) return { id: `crm-took-${e.id}-${e.took}`, level: 'info', title: `${e.owner}已接手`, text: `${e.name}，${e.title}`, hash: x.hash };
+    if (e.took > now - DAY && mine && e.giver) return { id: `crm-give-${e.id}-${e.took}`, level: 'warning', title: `${e.giver}把一条询价转给您`, ...x };
+    return [];
+  }).slice(0, 50);
 }

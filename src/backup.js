@@ -5,7 +5,7 @@ import { Bad, audit, has, intId, isErr, today } from './lib.js';
 import { adopt, openBytes, sealBytes } from './vault.js';
 
 const ROWS = 1000, SIZE = 25e4; // 一段最多这么多行、这么多字节。数据库一次最多读写 2 MB
-const META = ['cats', 'paper_company', 'paper_terms', 'order_steps'];
+const META = ['cats', 'paper_company', 'paper_terms', 'order_steps', 'crm_late'];
 const enc = new TextEncoder(), dec = new TextDecoder();
 const cols = async (d, t) => (await d.all(`SELECT name FROM pragma_table_info('${t}')`)).map(r => r.name); // t 只来自代码里写死的表名
 // 免费版每次请求只有 10 毫秒计算时间，所以一次只做一段。s 是“接着从哪里读”，空的就是从头开始。返回 { out 这一段, s 下次从哪接着，空的是做完了 }
@@ -86,8 +86,8 @@ export const backupRoutes = tables => ({
     if (!n) await audit(d, by, '下载云端备份', new Date(at + 8 * 3600e3).toISOString().slice(0, 16).replace('T', ' ')).run(); if (n === x.parts - 1) await note(d, 'backup_at', at).run(); return { part, parts: x.parts };
   }, { sure: true }],
   'POST /api/restore': ['admin', async ({ d, b, by, env, raw }) => {
-    const { parts, next } = await read(b.backup, env, raw, b.recovery), used = 'SELECT 1 x WHERE ' + tables.map(t => `EXISTS(SELECT 1 FROM ${t})`).join(' OR ');
-    const st = [d.guard(`NOT EXISTS(${used})`)], n = {}, check = [], known = {};
+    const { parts, next } = await read(b.backup, env, raw, b.recovery), used = 'SELECT 1 x WHERE ' + tables.filter(t => t !== 'web_enquiries').map(t => `EXISTS(SELECT 1 FROM ${t})`).join(' OR ');
+    const st = [d.guard(`NOT EXISTS(${used})`), d.q('DELETE FROM web_enquiries')], /* 陌生人在官网提交的不算已有数据 */ n = {}, check = [], known = {};
     if (next) st.push(d.guard("EXISTS(SELECT 1 FROM meta WHERE k='vault' AND v=?)", raw), d.q("UPDATE meta SET v=? WHERE k='vault'", next.raw), d.q("DELETE FROM meta WHERE k='paper_company'"), d.q('DELETE FROM uploads'), d.q('DELETE FROM drawing_chunks')); // 用旧密钥存的，以后打不开
     for (const x of parts) {
       if (x.meta) { for (const [k, v] of x.meta) if (META.includes(k)) st.push(d.q('INSERT INTO meta(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v', k, v)); continue; }

@@ -9,7 +9,7 @@ const PF = path.join(ROOT, 'node_modules', '@patternfly', 'patternfly');
 const { version } = JSON.parse(fs.readFileSync(path.join(PF, 'package.json'), 'utf8'));
 
 const COMPONENTS = [
-  'AboutModalBox/about-modal-box', 'ActionList/action-list', 'Alert/alert', 'Alert/alert-group', 'Avatar/avatar', 'Badge/badge', 'Backdrop/backdrop', 'Brand/brand', 'Breadcrumb/breadcrumb', 'Button/button', 'Card/card',
+  'AboutModalBox/about-modal-box', 'ActionList/action-list', 'Alert/alert', 'Alert/alert-group', 'Avatar/avatar', 'Badge/badge', 'Backdrop/backdrop', 'Brand/brand', 'Breadcrumb/breadcrumb', 'Button/button', 'Card/card', 'Check/check',
   'ClipboardCopy/clipboard-copy', 'Content/content', 'DescriptionList/description-list', 'DataList/data-list', 'Divider/divider', 'Drawer/drawer', 'EmptyState/empty-state', 'ExpandableSection/expandable-section',
   'FileUpload/file-upload', 'Form/form', 'FormControl/form-control', 'HelperText/helper-text', 'Icon/icon', 'InputGroup/input-group',
   'Label/label', 'Label/label-group', 'List/list', 'Login/login', 'Masthead/masthead', 'Menu/menu', 'MenuToggle/menu-toggle',
