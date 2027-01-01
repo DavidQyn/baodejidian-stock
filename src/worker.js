@@ -87,7 +87,7 @@ export default {
       if (r[0] && !has(me, r[0])) throw new Bad('您的账号没有这个权限', 403);
       if (me) await auth.gate(req, d, me, r[0], r[2]);
       const b = req.method === 'POST' ? r[2]?.raw ? await readRaw(req, url, r[2].raw) : await readBody(req, url, r[0] === null ? 4096 : id === 'POST /api/restore' ? 30e6 : 2e6, r[2]?.web ? web.SITES : []) : null;
-      const out = await r[1]({ req, env: { ...env, keys }, keys, raw, rev, url, d, b, me, ip, headers, by: { name: me?.name, ip, place: req.cf?.country || '' }, modules: MODULES });
+      const out = await r[1]({ req, env: { ...env, keys }, keys, raw, rev, url, d, b, me, ip, headers, by: { name: me?.name, ip, place: req.cf?.country || '', agent: (req.headers.get('User-Agent') || '').slice(0, 250) }, modules: MODULES });
       // 有人改了东西，版本号加一。页面定时刷新时先对版本号，没变就不用重新读
       if (req.method === 'POST' && !QUIET.has(id)) await d.run("INSERT INTO meta(k,v) VALUES('rev','1') ON CONFLICT(k) DO UPDATE SET v=v+1");
       if (out instanceof Response) { for (const [k, v] of headers) if (!out.headers.has(k)) out.headers.set(k, v); return out; }

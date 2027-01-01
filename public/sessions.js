@@ -7,18 +7,28 @@ PAGES.at(-1)[1].splice(3, 0, ['sessions', '在线设备', 3]);
 NOTE_KIND.sessions = '在线设备';
 const loadOn = fetchInto('/api/sessions', r => { ON.rows = r.sessions || []; ON.blocks = r.blocks || []; }, 'sessions');
 // 从浏览器报的名字里认出是什么设备、什么浏览器。这个名字可以作假，只当参考
+const AGENT_TIP = '按浏览器自己报的名字认的，可以作假，只当参考。Windows 10 和 11 报的一样，分不出来。';
 function deviceOf(ua) {
-  const os = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? '安卓' : /Windows/.test(ua) ? 'Windows 电脑' : /Mac OS/.test(ua) ? 'Mac' : /Linux/.test(ua) ? 'Linux 电脑' : '';
-  const app = /MicroMessenger/.test(ua) ? '微信' : /Edg\//.test(ua) ? 'Edge' : /Firefox\/|FxiOS/.test(ua) ? 'Firefox' : /Chrome\/|CriOS/.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : '';
+  const ver = re => { const v = re.exec(ua)?.[1]; return v ? ' ' + v.replace('_', '.') : ''; };
+  const os = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? (/Mobile/.test(ua) ? '安卓手机' : '安卓平板') + ver(/Android (\d+)/) : /Windows/.test(ua) ? 'Windows 电脑' : /Mac OS/.test(ua) ? 'Mac 电脑' : /Linux/.test(ua) ? 'Linux 电脑' : '';
+  const app = /MicroMessenger/.test(ua) ? '微信' : /Edg(A|iOS)?\//.test(ua) ? 'Edge' + ver(/Edg(?:A|iOS)?\/(\d+)/) : /Firefox\/|FxiOS/.test(ua) ? 'Firefox' + ver(/(?:Firefox|FxiOS)\/(\d+)/) : /Chrome\/|CriOS/.test(ua) ? 'Chrome' + ver(/(?:Chrome|CriOS)\/(\d+)/) : /Safari\//.test(ua) ? 'Safari' + ver(/Version\/([\d.]+)/) : '';
   return [os, app].filter(Boolean).join('，') || '不知道是什么设备';
 }
+// 打开页面时查一次自己的 IPv4 和 IPv6（icanhazip 是 Cloudflare 办的，只回一个地址）。查不到就算了，不影响用
+async function sayIp() {
+  if (sayIp.who === D.me.id) return; sayIp.who = D.me.id;
+  const got = await Promise.all(['ipv4', 'ipv6'].map(k => fetch(`https://${k}.icanhazip.com`, { credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', signal: AbortSignal.timeout(6000) }).then(r => (r.ok ? r.text() : '')).then(t => t.trim()).catch(() => '')));
+  const ips = got.filter(x => x && x.length <= 45); if (ips.length && D) await call('/api/session/addr', { ips }, true, true).catch(() => {});
+}
+ON_LOAD.push(sayIp); ON_LOGOUT.push(() => { sayIp.who = 0; });
+const ipCell = (ip, say) => (ip ? esc(ip) : say ? `${esc(say)}${small('浏览器自己查的')}` : '没看到');
 const ago = ts => { const m = Math.round((Date.now() - ts) / 60000); return m < 6 ? '刚刚' : m < 60 ? `${m} 分钟前` : stamp(ts); };
 VIEW.sessions = () => {
   if (!ON.rows) queueMicrotask(loadOn);
   return head('现在登录着的手机和电脑。不认识的就踢下线，再让那个人改密码。', actions([btn('刷新', 'on-load')])) + section(table('在线设备', [
-    { t: '账号', c: s => `${esc(s.name)}${small(s.me ? '就是您这台' : ROLES[s.role])}` }, { t: '设备', tip: '按浏览器自己报的名字认的，可以作假，只当参考。', c: s => esc(deviceOf(s.agent)) },
-    { t: 'IPv4', tip: '一次连接只用一种地址。两种都用过，才会两种都显示。', c: s => esc(s.ip4) || '没看到' }, { t: 'IPv6', tip: '同一家宽带的设备，前面一半是一样的，按同一个网络算。', mod: 'pf-m-break-word', c: s => esc(s.ip6) || '没看到' }, { t: '地方', c: s => esc(s.place && s.place !== 'XX' ? place(s.place) : '不知道') },
-    { t: '最近在用', c: s => ago(s.seen) }, { say: '操作', td: 'pf-v6-c-table__action', c: s => kebab(`on:${s.id}`, `${s.name} 这台的操作`) },
+    { t: '账号', c: s => `${esc(s.name)}${small(s.me ? '就是您这台' : ROLES[s.role])}` }, { t: '设备', tip: AGENT_TIP, c: s => esc(deviceOf(s.agent)) },
+    { t: 'IPv4', tip: '一次连接只用一种地址，另一种由浏览器自己去查，可以作假，只当参考。', c: s => ipCell(s.ip4, s.say4) }, { t: 'IPv6', tip: '同一家宽带的设备，前面一半是一样的，按同一个网络算。', td: 'pf-m-break-word', c: s => ipCell(s.ip6, s.say6) }, { t: '地方', td: 'pf-m-nowrap', c: s => esc(s.place && s.place !== 'XX' ? place(s.place) : '不知道') },
+    { t: '最近在用', td: 'pf-m-nowrap', c: s => ago(s.seen) }, { say: '操作', td: 'pf-v6-c-table__action', c: s => kebab(`on:${s.id}`, `${s.name} 这台的操作`) },
   ], ON.rows))
     + (ON.blocks.length ? section(table('暂时不能登录的网络', [{ t: '网络', c: b => esc(b.net) }, { t: '到什么时候', c: b => stamp(b.until) }, { t: '谁封的', c: b => esc(b.by) }, { say: '操作', c: b => btn('解封', 'unblock', { kind: 'link inline', data: { net: b.net } }) }], ON.blocks)) : '');
 };

@@ -60,7 +60,7 @@ async function begin(c, user) {
   const a = address(c.ip), token = b64u(rand(32)), age = user.role === 'admin' ? 12 * HOUR : 14 * 24 * HOUR;
   await c.d.batch([
     c.d.q('DELETE FROM sessions WHERE exp<?', Date.now()),
-    c.d.q('INSERT INTO sessions(hash,user,exp,sure,seen,made,ip4,ip6,place,agent) VALUES(?,?,?,?,?,?,?,?,?,?)', await sha(token), user.id, Date.now() + age, Date.now(), Date.now(), Date.now(), a.ip4, a.ip6, c.by.place || '', (c.req.headers.get('User-Agent') || '').slice(0, 250)),
+    c.d.q('INSERT INTO sessions(hash,user,exp,sure,seen,made,ip4,ip6,place,agent) VALUES(?,?,?,?,?,?,?,?,?,?)', await sha(token), user.id, Date.now() + age, Date.now(), Date.now(), Date.now(), a.ip4, a.ip6, c.by.place || '', c.by.agent || ''),
   ]);
   c.headers.append('Set-Cookie', setCookie(token, age / 1000));
 }
@@ -68,6 +68,7 @@ async function begin(c, user) {
 export const alive = now => `s.seen>CASE u.role ${Object.entries(IDLE).map(([k, v]) => `WHEN '${k}' THEN ${now - v}`).join(' ')} ELSE 0 END`;
 // 这次连接用的是哪种地址
 const ipOf = req => req.headers.get('CF-Connecting-IP') || '本机', address = ip => { const v4 = /^(?:::ffff:)?(\d+\.\d+\.\d+\.\d+)$/i.exec(ip); return { ip4: v4 ? v4[1] : '', ip6: !v4 && ip.includes(':') ? ip.toLowerCase() : '' }; };
+export { address };
 // 管理员封了的网络不能登录
 const notBlocked = async c => { if (await c.d.one('SELECT 1 x FROM blocks WHERE net=? AND until>?', network(c.ip), Date.now())) { throw new Bad('这个网络暂时不能登录，请找管理员', 403); } };
 export async function whoQuery(req, d) {
@@ -143,7 +144,7 @@ export const schema = [['auth-1', [
   // 在线设备：两种地址、国家、浏览器报的名字；blocks 是暂时不让登录的网络
   ...['ip4', 'ip6', 'place', 'agent'].map(k => `ALTER TABLE sessions ADD COLUMN ${k} TEXT NOT NULL DEFAULT ''`), 'ALTER TABLE sessions ADD COLUMN made INTEGER NOT NULL DEFAULT 0',
   `CREATE TABLE blocks(net TEXT PRIMARY KEY, until INTEGER NOT NULL, by TEXT NOT NULL, made INTEGER NOT NULL) WITHOUT ROWID`,
-]]];
+]], ['auth-8', [`ALTER TABLE audit ADD COLUMN agent TEXT NOT NULL DEFAULT ''`]], ['auth-9', ['say4', 'say6'].map(k => `ALTER TABLE sessions ADD COLUMN ${k} TEXT NOT NULL DEFAULT ''`)]];
 
 // 头像只收四种：空的（自动）、g:图案的种子、t:颜色:一两个字、缩小过的小图。图片看开头几个字节对不对，不收 SVG
 const AV = { jpeg: [255, 216, 255], png: [137, 80, 78, 71], webp: [82, 73, 70, 70] }, AV_COLOR = ['gray', 'red', 'orangered', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple'];
@@ -321,7 +322,7 @@ export const routes = {
   }, { sure: true }],
   'GET /api/audit': ['admin', async ({ d, url }) => {
     const p = url.searchParams, q = (p.get('q') || '').trim(), before = p.get('before') ? intId(p.get('before')) : Number.MAX_SAFE_INTEGER;
-    const rows = await d.all(`SELECT id,ts,user,ip,place,act,detail FROM audit WHERE id<?1 ${q ? 'AND (' + ['user', 'act', 'detail', 'ip'].map(k => k + " LIKE ?2 ESCAPE '\\'").join(' OR ') + ')' : ''} ORDER BY id DESC LIMIT 101`, before, ...(q ? [like(q)] : []));
+    const rows = await d.all(`SELECT id,ts,user,ip,place,agent,act,detail FROM audit WHERE id<?1 ${q ? 'AND (' + ['user', 'act', 'detail', 'ip', 'agent'].map(k => k + " LIKE ?2 ESCAPE '\\'").join(' OR ') + ')' : ''} ORDER BY id DESC LIMIT 101`, before, ...(q ? [like(q)] : []));
     return { rows: rows.slice(0, 100), more: rows.length > 100 };
   }],
 };

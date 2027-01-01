@@ -1,18 +1,24 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // 在线设备：谁在哪里登录着，按设备或按网络踢下线，还可以暂时不让一个网络登录
 import { Bad, audit, intId } from './lib.js';
-import { alive, network } from './auth.js';
+import { address, alive, network } from './auth.js';
 
 const HOURS = [0, 24, 168, 720];
 // 同一个网络：IPv4 看整个地址，IPv6 看前 64 位（一家宽带一般就是一段）
 const nets = s => [s.ip4, s.ip6].filter(Boolean).map(network);
-const mine = async (d, me) => nets(await d.one('SELECT ip4, ip6 FROM sessions WHERE rowid=?', me.sid));
+// 封之前查自己在哪些网络，浏览器查到的那个也算，免得锁住自己
+const mine = async (d, me) => { const s = await d.one('SELECT ip4, ip6, say4, say6 FROM sessions WHERE rowid=?', me.sid); return [...nets(s), ...nets({ ip4: s.say4, ip6: s.say6 })]; };
 const isIp = v => typeof v === 'string' && v.length <= 45 && (/^(\d{1,3}\.){3}\d{1,3}$/.test(v) || (/^[0-9a-f:.]+$/i.test(v) && v.includes(':')));
 
 export const routes = {
   'GET /api/sessions': ['admin', async ({ d, me }) => {
-    const now = Date.now(), [a, b] = await d.batch([d.q(`SELECT s.rowid id, u.name, u.role, s.ip4, s.ip6, s.place, s.agent, s.seen, s.made FROM sessions s JOIN users u ON u.id=s.user WHERE s.exp>?1 AND u.off=0 AND ${alive(now)} ORDER BY s.seen DESC LIMIT 500`, now), d.q('SELECT net, until, by, made FROM blocks WHERE until>? ORDER BY made DESC', now)]);
+    const now = Date.now(), [a, b] = await d.batch([d.q(`SELECT s.rowid id, u.name, u.role, s.ip4, s.ip6, s.say4, s.say6, s.place, s.agent, s.seen, s.made FROM sessions s JOIN users u ON u.id=s.user WHERE s.exp>?1 AND u.off=0 AND ${alive(now)} ORDER BY s.seen DESC LIMIT 500`, now), d.q('SELECT net, until, by, made FROM blocks WHERE until>? ORDER BY made DESC', now)]);
     return { sessions: a.results.map(s => ({ ...s, me: s.id === me.sid })), blocks: b.results };
+  }],
+  // 一次连接只看得到一种地址，另一种由浏览器自己去查了报上来。能作假，所以单独存，只显示，不拿来踢人、封网络
+  'POST /api/session/addr': ['stock', async ({ d, b, me }) => {
+    if (!Array.isArray(b.ips) || b.ips.length > 2 || !b.ips.every(isIp)) throw new Bad('网络地址不对'); const a = b.ips.map(address), ip4 = a.find(x => x.ip4)?.ip4 || '', ip6 = a.find(x => x.ip6)?.ip6 || '';
+    await d.run('UPDATE sessions SET say4=?2, say6=?3 WHERE rowid=?1 AND (say4<>?2 OR say6<>?3)', me.sid, ip4, ip6); return {};
   }],
   'POST /api/session/kick': ['admin', async ({ d, b, me, by }) => {
     if (b.ip == null) {
