@@ -32,6 +32,14 @@ input[type="date"]::-webkit-datetime-edit, input[type="date"]::-webkit-datetime-
 .menu-pop { position: fixed; z-index: var(--pf-t--global--z-index--2xl); overflow-y: auto; }
 /* 换页后焦点会放到正文上，方便读屏软件，不用给整块画框 */
 main[tabindex="-1"]:focus { outline: none; }
+/* 白色一直铺到底，内容少的时候页脚也贴着最下面 */
+.pf-v6-c-page { --pf-v6-c-page__main-container--AlignSelf: stretch; }
+.pf-v6-c-page__main-container { min-height: var(--pf-v6-c-page__main-container--MaxHeight); }
+.foot { margin-block-start: auto; font-size: var(--pf-t--global--font--size--body--sm); color: var(--pf-t--global--text--color--subtle); }
+.foot-title { margin-block-end: var(--pf-t--global--spacer--sm); font-weight: var(--pf-t--global--font--weight--body--bold); color: var(--pf-t--global--text--color--regular); }
+.foot-list li { margin-block-start: var(--pf-t--global--spacer--xs); }
+.foot a { color: inherit; } .foot a:hover { color: var(--pf-t--global--text--color--link--hover); }
+@media print { .foot { display: none; } }
 /* 已经冲销的单，单号划掉 */
 .voided { text-decoration: line-through; }
 /* 二维码四周的白边是标准要求的，深色下也要白底 */

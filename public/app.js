@@ -247,6 +247,12 @@ const pageOf = k => PAGES.flatMap(p => p[1]).find(p => p[0] === k);
 const section = (html, mod = '') => `<section class="pf-v6-c-page__main-section ${mod}"><div class="pf-v6-c-page__main-body">${html}</div></section>`;
 // 页头：标题、一句话说明、右边的按钮
 const head = (sub, acts) => `<section class="pf-v6-c-page__main-section" aria-labelledby="page-title"><div class="pf-v6-c-page__main-body"><div class="pf-v6-l-flex pf-m-row-gap-md pf-m-justify-content-space-between pf-m-align-items-center"><div class="pf-v6-l-flex__item"><h1 class="pf-v6-c-content--h1 pf-m-page-title" id="page-title">${pageOf(page)[1]}</h1><p class="pf-v6-c-content--p">${sub}</p></div>${acts ? `<div class="pf-v6-l-flex__item">${acts}</div>` : ''}</div></div></section>`;
+// 页脚：菜单再列一遍，最右边是公司
+function footer() {
+  const col = (title, body) => `<div class="pf-v6-l-grid__item pf-m-6-col pf-m-3-col-on-lg"><p class="foot-title">${title}</p>${body}</div>`, links = l => `<ul class="foot-list" role="list">${l.map(([to, t, out]) => `<li><a href="${to}"${out ? ' target="_blank" rel="noopener"' : ''}>${t}</a></li>`).join('')}</ul>`;
+  const of = (title, names) => { const l = PAGES.filter(g => names.includes(g[0])).flatMap(g => g[1]).filter(p => can(p[2])); return l.length ? col(title, links(l.map(([k, t]) => ['#' + k, t]))) : ''; };
+  return `<footer class="pf-v6-c-page__main-section pf-m-secondary foot"><div class="pf-v6-c-page__main-body"><div class="pf-v6-l-grid pf-m-gutter">${of('仓库', ['仓库'])}${of('订单和客户', ['订单', '客户', '单据'])}${of('设置', ['设置'])}${col('宝德机电', `<p>来图代工，长期做新能源汽车电池包的金属外框架。</p>${links([['https://davidqyn.github.io/baodejidian-ws/', '公司官网', 1], ['https://github.com/DavidQyn/baodejidian-stock', '本系统的源代码（GPL-2.0）', 1]])}`)}</div></div></footer>`;
+}
 const updated = () => `${D.at.getMonth() + 1} 月 ${D.at.getDate()} 日 ${clock(D.at)} 更新`;
 const inOut = () => (can(2) ? [btn('入库', 'in', { kind: 'primary' }), btn('出库', 'out')] : []);
 function draw() {
@@ -259,7 +265,7 @@ function draw() {
   document.title = pageOf(page)[1] + ' · 宝德机电库存管理';
   const bar = $('.pf-v6-c-toolbar__expandable-content.pf-m-expanded')?.id;
   if (page === 'items' && subId) { const id = subId; subId = ''; history.replaceState(null, '', location.pathname + '#items'); queueMicrotask(() => { if (!layers.length) itemView(item(id)); }); } // 从通知点进来的，直接打开那个物料
-  keepFocus(() => { $('#main').innerHTML = VIEW[page](); placeFilters(); if (bar && $('#' + bar) && !wideBar.matches) openFilters($('#' + bar).closest('[data-bar]'), true); });
+  keepFocus(() => { $('#main').innerHTML = VIEW[page]() + footer(); placeFilters(); if (bar && $('#' + bar) && !wideBar.matches) openFilters($('#' + bar).closest('[data-bar]'), true); });
 }
 // 重画列表时，光标还留在原来的按钮或输入框里
 function keepFocus(fn) {
