@@ -533,6 +533,7 @@ async function readFile(input) {
     let s; try { s = new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch { s = new TextDecoder('gb18030').decode(buf); } // 中文 Windows 的 Excel 存 CSV 用 GBK
     const t = $('[data-paste]', box); t.value = s; $('[data-file-name]', box).value = f.name; layers.at(-1).dirty = true; previewPaste(t); return;
   }
+  if (kind === 'sheet') return sheetFile(f, buf);
   const t = new TextDecoder().decode(buf);
   if (t.startsWith('{"app":"baodejidian-stock"')) pickedBackup = { name: f.name, data: t }; else { pickedBackup = null; toast('danger', '这不是备份文件，请重新选'); }
   draw();
@@ -781,7 +782,7 @@ const ACT = {
     } catch (e) { throw new Error(`备份没有下载完，没有存成文件。${e.message}`); } finally { if (b.isConnected) busy(b, false); }
   },
   file: b => $('[data-file]', b.closest('.pf-v6-c-file-upload')).click(),
-  'file-clear'(b) { if (b.dataset.kind === 'json') { pickedBackup = null; return draw(); } const box = b.closest('.pf-v6-c-file-upload'); $('[data-file-name]', box).value = ''; const t = $('[data-paste]', box); t.value = ''; previewPaste(t); t.focus(); },
+  'file-clear'(b) { if (b.dataset.kind === 'json') { pickedBackup = null; return draw(); } if (b.dataset.kind === 'sheet') return ACT['sheet-no'](); const box = b.closest('.pf-v6-c-file-upload'); $('[data-file-name]', box).value = ''; const t = $('[data-paste]', box); t.value = ''; previewPaste(t); t.focus(); },
   restore: () => restoreBox(false),
 };
 // 别的系统的备份，要再填那个系统的恢复码
