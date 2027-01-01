@@ -27,8 +27,10 @@ function noteDraw() {
   keepFocus(() => { b.innerHTML = bell(); box.innerHTML = noteDrawer(); }); $('.pf-v6-c-notification-drawer__body', box).scrollTop = at;
 }
 function noteOpen(on) {
-  const d = $('#notices'); if (!d) return; d.classList.toggle('pf-m-expanded', on); $('.pf-v6-c-drawer__panel', d).hidden = !on; noteDraw();
-  if (on) { $('#notes-title').focus(); noteLoad(); } else $('[data-act="notes"]').focus();
+  const d = $('#notices'); if (!d) return; const p = $('.pf-v6-c-drawer__panel', d); clearTimeout(noteOpen.t);
+  // 先显示出来再滑进来；滑出去以后再藏，藏了读屏软件和 Tab 键才不会走进去
+  if (on) { p.hidden = false; void p.offsetWidth; } else noteOpen.t = setTimeout(() => { p.hidden = true; }, 400); p.inert = !on; d.classList.toggle('pf-m-expanded', on); noteDraw();
+  if (on) { $('#notes-title').focus({ preventScroll: true }); noteLoad(); } else $('[data-act="notes"]').focus();
 }
 async function noteLoad() {
   if (!D) return; const n = ++NOTE.seq; let r;

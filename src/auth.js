@@ -145,10 +145,11 @@ export const schema = [['auth-1', [
   `CREATE TABLE blocks(net TEXT PRIMARY KEY, until INTEGER NOT NULL, by TEXT NOT NULL, made INTEGER NOT NULL) WITHOUT ROWID`,
 ]]];
 
-// 头像只收三种：空的（自动）、t:颜色:一两个字、缩小过的小图。图片看开头几个字节对不对，不收 SVG
+// 头像只收四种：空的（自动）、g:图案的种子、t:颜色:一两个字、缩小过的小图。图片看开头几个字节对不对，不收 SVG
 const AV = { jpeg: [255, 216, 255], png: [137, 80, 78, 71], webp: [82, 73, 70, 70] }, AV_COLOR = ['gray', 'red', 'orangered', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple'];
 function avatarOf(v) {
   if (v === '') return v; const bad = () => new Bad('这个头像用不了，请换一个'); if (typeof v !== 'string' || v.length > 16000) throw bad();
+  if (/^g:[a-z0-9]{1,12}$/.test(v)) return v;
   const t = /^t:([a-z]+):(.+)$/u.exec(v); if (t) { if (!AV_COLOR.includes(t[1]) || [...t[2]].length > 2 || text(t[2], '文字', 8) !== t[2]) throw bad(); return v; }
   const m = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(v); if (!m) throw bad(); let b; try { b = Uint8Array.fromBase64(m[2]); } catch { throw bad(); }
   if (!AV[m[1]].every((x, i) => b[i] === x) || (m[1] === 'webp' && String.fromCharCode(...b.slice(8, 12)) !== 'WEBP')) throw bad(); return v;

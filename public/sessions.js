@@ -15,11 +15,11 @@ function deviceOf(ua) {
 const ago = ts => { const m = Math.round((Date.now() - ts) / 60000); return m < 6 ? '刚刚' : m < 60 ? `${m} 分钟前` : stamp(ts); };
 VIEW.sessions = () => {
   if (!ON.rows) queueMicrotask(loadOn);
-  return head('现在登录着的手机和电脑。不认识的就踢下线，再让那个人改密码。', actions([btn('刷新', 'on-load')])) + section(stack(table('在线设备', [
-    { t: '账号', c: s => `${esc(s.name)}${small(s.me ? '就是您这台' : ROLES[s.role])}` }, { t: '设备', c: s => esc(deviceOf(s.agent)) },
-    { t: 'IPv4', c: s => esc(s.ip4) || '没看到' }, { t: 'IPv6', mod: 'pf-m-break-word', c: s => esc(s.ip6) || '没看到' }, { t: '地方', c: s => esc(s.place && s.place !== 'XX' ? place(s.place) : '不知道') },
+  return head('现在登录着的手机和电脑。不认识的就踢下线，再让那个人改密码。', actions([btn('刷新', 'on-load')])) + section(table('在线设备', [
+    { t: '账号', c: s => `${esc(s.name)}${small(s.me ? '就是您这台' : ROLES[s.role])}` }, { t: '设备', tip: '按浏览器自己报的名字认的，可以作假，只当参考。', c: s => esc(deviceOf(s.agent)) },
+    { t: 'IPv4', tip: '一次连接只用一种地址。两种都用过，才会两种都显示。', c: s => esc(s.ip4) || '没看到' }, { t: 'IPv6', tip: '同一家宽带的设备，前面一半是一样的，按同一个网络算。', mod: 'pf-m-break-word', c: s => esc(s.ip6) || '没看到' }, { t: '地方', c: s => esc(s.place && s.place !== 'XX' ? place(s.place) : '不知道') },
     { t: '最近在用', c: s => ago(s.seen) }, { say: '操作', td: 'pf-v6-c-table__action', c: s => kebab(`on:${s.id}`, `${s.name} 这台的操作`) },
-  ], ON.rows), small('一次连接只用一种地址。同一台设备两种都用过，才会两种都显示。IPv6 按同一家宽带（前 64 位）算同一个网络。')))
+  ], ON.rows))
     + (ON.blocks.length ? section(table('暂时不能登录的网络', [{ t: '网络', c: b => esc(b.net) }, { t: '到什么时候', c: b => stamp(b.until) }, { t: '谁封的', c: b => esc(b.by) }, { say: '操作', c: b => btn('解封', 'unblock', { kind: 'link inline', data: { net: b.net } }) }], ON.blocks)) : '');
 };
 const onRow = b => ON.rows.find(s => s.id === Number(b.dataset.id));

@@ -327,7 +327,7 @@ const itemCols = () => [
   { t: '类别', td: 'pf-m-nowrap', c: i => esc(i.cat) },
   { t: '数量', sort: 'qty', td: 'pf-m-nowrap', c: i => amount(i.qty, i.unit) + heldNote(i) },
   { t: '状态', td: 'pf-m-nowrap', c: stLabel },
-  { t: '安全库存', c: i => (i.min ? digits(i.min) : '') },
+  { t: '安全库存', tip: '低于这个数会提醒要补货，在物料资料里改。', c: i => (i.min ? digits(i.min) : '') },
   { t: '库位', sort: 'loc', c: i => esc(i.loc) },
   { t: '所属客户', c: i => esc(i.owner) },
   ...(can(2) ? [{ say: '操作', td: 'pf-v6-c-table__action', c: i => kebab(`row:${i.id}`, `${i.name} 的操作`) }] : []),
@@ -380,7 +380,7 @@ const VIEW = {
     return head('员工从首页登录，管理员从 /admin 登录。', actions([btn('新增账号', 'user-new', { kind: 'primary' })])) + section(table('账号', [
       { t: '用户名', c: u => `<div class="pf-v6-l-flex pf-m-align-items-center pf-m-space-items-sm pf-m-nowrap"><div class="pf-v6-l-flex__item">${avatar(u, 'md')}</div><div class="pf-v6-l-flex__item">${link(u.name, 'user', { id: u.id })}${u.id === D.me.id ? small('就是您') : ''}</div></div>` },
       { t: '权限', c: u => ROLES[u.role] || esc(u.role) },
-      { t: '动态码', c: u => (u.otp ? status('已开启', 'success') : '没有开启') },
+      { t: '动态码', tip: '登录时除了密码，还要填手机 App 上的 6 位数字。', c: u => (u.otp ? status('已开启', 'success') : '没有开启') },
       { t: '状态', c: u => (u.off ? label('已停用') : label('在用', 'green')) },
       { say: '操作', td: 'pf-v6-c-table__action', c: u => kebab(`acct:${u.id}`, `${u.name} 的操作`) },
     ], users));
@@ -399,9 +399,9 @@ const TABLE = {
   count() {
     const r = ROWS.count(), s = { list: 'count', state: LIST.count, none: noMatch('count') };
     return table('盘点', [
-      { t: '物料', sort: 'name', c: nameCell }, { t: '库位', sort: 'loc', c: i => esc(i.loc) }, { t: '账面', sort: 'qty', c: i => amount(i.qty, i.unit) },
+      { t: '物料', sort: 'name', c: nameCell }, { t: '库位', sort: 'loc', c: i => esc(i.loc) }, { t: '账面', sort: 'qty', tip: '系统里按出入库记录算出来的数量。', c: i => amount(i.qty, i.unit) },
       { t: '实盘', mod: 'pf-m-width-20', c: i => cellInput(`inputmode="decimal" enterkeyhint="next" data-count-id="${i.id}"`, C.vals[i.id]?.v, `${i.name} 实盘`) },
-      { t: '相差', mod: 'pf-m-width-15', c: i => `<span data-diff="${i.id}">${diffText(i.id)}</span>` },
+      { t: '相差', tip: '实盘减去账面。提交后会把账改成实盘的数。', mod: 'pf-m-width-15', c: i => `<span data-diff="${i.id}">${diffText(i.id)}</span>` },
     ], slice(r, LIST.count), s) + pager('count', LIST.count, r.length, true);
   },
   moves() {
@@ -714,7 +714,7 @@ const MENUS = {
 const top1 = () => layers.at(-1);
 const user = b => users.find(u => u.id === Number(b.dataset.id));
 const ACT = {
-  reload: () => location.reload(), theme(b) { setTheme(b.dataset.k, b.dataset.v); pressed(b); }, skip: () => $('#main').focus(),
+  reload: () => location.reload(), theme(b) { const go = () => { setTheme(b.dataset.k, b.dataset.v); pressed(b); }; if (document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches) document.startViewTransition(go); else go(); }, skip: () => $('#main').focus(),
   menu: () => setNav($('.pf-v6-c-page__sidebar').inert),
   go: b => { location.hash = b.dataset.to; },
   logout: () => (countDirty() ? confirmBox('退出登录？', '还没提交的盘点数字会丢掉。', '退出', logout) : logout()),
@@ -868,7 +868,7 @@ function route() {
     closeAll();
   }
   if (to === page && id === subId) return; page = to; subId = id; if (to === 'moves') M.rows = null; if (to === 'users') users = null; if (to === 'audit') { audit = null; auditQ = ''; }
-  draw(); $('#main').scrollTop = 0; $('#main').focus({ preventScroll: true });
+  draw(); const M0 = $('#main'); M0.classList.remove('turn'); void M0.offsetWidth; M0.classList.add('turn'); clearTimeout(route.t); route.t = setTimeout(() => M0.classList.remove('turn'), 600); M0.scrollTop = 0; $('#main').focus({ preventScroll: true });
 }
 addEventListener('hashchange', route); addEventListener('popstate', () => { if (!D) start(); });
 // 别人改了库存，这里也跟上。正在填东西、开着弹窗或菜单时不打断
