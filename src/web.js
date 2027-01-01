@@ -73,7 +73,7 @@ export const routes = {
 const SHOW = 10;
 export async function notices(d, me, env) {
   if (!has(me, 'crm')) return [];
-  const [list, all] = await d.batch([d.q(`SELECT id, key, body_x, ts FROM web_enquiries WHERE status='new' ORDER BY id LIMIT ${SHOW}`), d.q("SELECT COUNT(*) n, MAX(id) id FROM (SELECT id FROM web_enquiries WHERE status='new' ORDER BY id DESC LIMIT 110)")]), hours = await lateHours(d), rows = list.results, { n, id } = all.results[0], now = Date.now();
+  const [list, all] = await d.batch([d.q(`SELECT id, key, body_x, ts FROM web_enquiries WHERE status='new' ORDER BY ts LIMIT ${SHOW}`), d.q("SELECT COUNT(*) n, MAX(id) id FROM (SELECT id FROM web_enquiries WHERE status='new' ORDER BY ts DESC LIMIT 110)")]), hours = await lateHours(d), rows = list.results, { n, id } = all.results[0], now = Date.now();
   return [...await Promise.all(rows.map(async r => { const x = JSON.parse(await open(env, 'web_enquiries.body', r.body_x, r.key)), late = r.ts < now - hours * 3600e3; return { id: `web:${r.id}${late ? ':late' : ''}`, level: late ? 'danger' : 'warning', title: late ? `官网询价超过 ${hours} 小时没人收下` : '官网来了新询价', text: `${x.part}，${x.qty}，${x.company || x.name}`, hash: '#enquiries' }; })),
     ...(n > SHOW ? [{ id: `web:more:${id}`, level: 'warning', title: `官网还有 ${n > 109 ? '99+' : n - SHOW} 条询价没人收下`, text: '请到“询价”里看一下。', hash: '#enquiries' }] : [])];
 }
