@@ -27,8 +27,8 @@ VIEW.versions = () => {
   const now = coming ? sysRow('info', '检查结果', `${s.newest.v} 正在上线`, `测试通过后会自动换上，一般几分钟。很久没好，可以看${outLink(REPO + '/actions', '测试结果')}。`)
     : fresh ? sysRow('info', '检查结果', `可以更新到 ${live}`, '后台已经换好了，点“更新”重新打开页面就行。') : s.newest ? sysRow('success', '检查结果', '已经是最新版') : sysRow('warning', '检查结果', '查不到有没有新版本', '后台连不上 GitHub，正在用的版本不受影响。');
   return head(`正在用 ${esc(me)}。新版本测试通过后自动上线，您的数据不会动。`, actions([fresh && btn(`更新到 ${live}`, 'reload', { kind: 'primary' }), btn('再查一次', 'versions-check')]))
-    + section(grid([card('版本', describe([['正在用', `${esc(me)}${small(outLink(`${REPO}/releases/tag/v${me}`, '在 GitHub 上看'))}`], now], '')),
-      card('退回上一版', prev ? `<p>新版本有问题时用。会换回 ${esc(prev.v)}，库存、订单这些数据留着不动。</p>` : '<p>现在只有这一个版本，没有可以退的。</p>', prev ? btn('怎么退回', 'versions-back') : '')]))
+    + section(narrow(card('版本', describe([['正在用', `${esc(me)}${small(outLink(`${REPO}/releases/tag/v${me}`, '在 GitHub 上看'))}`], now], '')),
+      setList('退回', [setRow('退回上一版', prev ? `新版本有问题时用。会换回 ${esc(prev.v)}，库存、订单这些数据留着不动。` : '现在只有这一个版本，没有可以退的。', prev ? btn('怎么退回', 'versions-back') : '')])))
     + section(table('每个版本改了什么', [
       { t: '版本', mod: 'pf-m-width-15', c: x => `${esc(x.v)} ${x.v === live ? label('正在用', 'green') : ''}` }, { t: '日期', mod: 'pf-m-width-15', c: x => esc(x.day) }, { t: '改了什么', c: verNotes },
       { t: 'Git 标签', mod: 'pf-m-width-15', c: x => outLink(`${REPO}/releases/tag/v${x.v}`, 'v' + x.v) },
@@ -50,11 +50,11 @@ async function loadBackups() {
 }
 VIEW.backup = () => {
   const full = D.items.length, l = SYS.backups, last = l?.[0]; if (!l) queueMicrotask(loadBackups);
-  return head('每天凌晨自动备份到云端。建议每月再下载一份，存到自己的电脑上。', '') + section(grid([
-    card('自动备份', stack(SYS.off ? alertBox('warning', '还没有接上', '这个系统没有配云端的备份空间，请先自己下载。') : describe([['什么时候', '每天凌晨 2 点（北京时间）'], ['留多久', `每天的留 15 天${small('每个月第一份留半年')}`], ['最近一次', l ? last ? `${stamp(last.at)}${small(sizeOf(last.size))}` : '还没有，今天凌晨会做第一份' : '正在读取']], '')), SYS.off ? '' : btn('现在备份一份', 'backup-now')),
-    card('下载到自己的电脑', '<p>备份里有库存、客户、询价、订单和单据，整个文件是加密的。<strong>不包含图纸文件</strong>，图纸请自己另外留一份。恢复到新系统时要用恢复码。</p>', btn('下载备份', 'backup')),
-    card('从备份恢复', full ? alertBox('info', '现在不能恢复', '只能恢复到空的库存里。现在已经有物料了。') : `<form class="pf-v6-c-form" novalidate><div class="pf-v6-c-form__group"><div class="pf-v6-c-form__group-control">${filePick('json', '.kucun', pickedBackup?.name)}${helper('restore-help', '选以前下载的备份文件，文件名以 .kucun 结尾。')}</div></div></form>`, full ? '' : btn('恢复', 'restore', { attrs: pickedBackup ? '' : 'disabled' })),
-  ])) + (SYS.off ? '' : section(table('云端的备份', [
+  return head('每天凌晨自动备份到云端。建议每月再下载一份，存到自己的电脑上。', '') + section(narrow(setList('备份', [
+    setRow('自动备份', SYS.off ? '这个系统没有配云端的备份空间，请先自己下载。' : `每天凌晨 2 点（北京时间）做一份，留 15 天，每个月第一份留半年。${small(l ? last ? `最近一次：${stamp(last.at)}，${sizeOf(last.size)}` : '还没有做过，今天凌晨会做第一份' : '正在读取')}`, SYS.off ? '' : btn('现在备份一份', 'backup-now'), { state: SYS.off ? status('还没有接上', 'warning') : '' }),
+    setRow('下载到自己的电脑', '里面有库存、客户、询价、订单和单据，整个文件是加密的。<strong>不包含图纸文件</strong>，图纸请自己另外留一份。恢复到新系统时要用恢复码。', btn('下载备份', 'backup')),
+    setRow('从备份恢复', full ? '只能恢复到空的库存里。现在已经有物料了，不能恢复。' : '选以前下载的备份文件，文件名以 .kucun 结尾。', full ? '' : btn('恢复', 'restore', { attrs: pickedBackup ? '' : 'disabled' }), { below: full ? '' : `<form class="pf-v6-c-form" novalidate>${filePick('json', '.kucun', pickedBackup?.name)}</form>` }),
+  ]))) + (SYS.off ? '' : section(table('云端的备份', [
     { t: '时间', c: x => stamp(x.at) }, { t: '大小', c: x => sizeOf(x.size) }, { t: '怎么来的', c: x => (x.by ? `${label('手动')} ${esc(x.by)}` : label('自动', 'blue')) }, { t: '留到', c: x => stamp(x.until).slice(0, 10) },
     { say: '操作', c: x => btn('下载', 'backup-get', { kind: 'link inline', data: { at: x.at } }) },
   ], l, { none: empty('还没有备份', '每天凌晨会自动做一份，也可以现在就做。', '', { size: 'pf-m-sm' }) })));

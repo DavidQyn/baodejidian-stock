@@ -181,10 +181,17 @@ async function enter(c, u, who, dev, mark, how = '', sure) {
   const { d, by, ip } = c, now = Date.now(), at = [by.place, ip].filter(Boolean).join(' '); await begin(c, u, sure);
   const st = [d.q('UPDATE users SET prev_ts=last_ts, prev_at=last_at, last_ts=?, last_at=? WHERE id=?', now, at, u.id), audit(d, who, '登录', [how, dev ? '' : '新设备'].filter(Boolean).join('，'))];
   if (!dev || dev.exp < now + DEVICE_AGE / 2) st.push(...await remember(c, u.id, mark), d.q('DELETE FROM alerts WHERE ts<?', now - 30 * DAY));
-  if (!dev && u.last_ts) st.push(alarm(d, 'new:' + now, u.id, u.name, [by.place, by.agent || '不认识的设备'].filter(Boolean).join('，'))); // 告诉本人。新账号第一次登录不用
+  if (!dev && u.last_ts) st.push(alarm(d, 'new:' + now, u.id, u.name, [countryName(by.place), deviceName(by.agent)].filter(Boolean).join('，'))); // 告诉本人。新账号第一次登录不用
   await d.batch(st);
 }
 const deviceOf = async (d, mark, id) => (mark ? d.one('SELECT exp FROM devices WHERE hash=? AND user=? AND exp>?', await sha(mark), id, Date.now()) : null);
+
+// 提醒里写的设备：只用下面这几个词。浏览器报的名字谁都能乱写，不能原样放进去
+function deviceName(ua) {
+  const on = [[/iPhone/, 'iPhone'], [/iPad/, 'iPad'], [/Android/, '安卓设备'], [/Windows/, 'Windows 电脑'], [/Macintosh/, 'Mac'], [/Linux/, 'Linux 电脑']].find(x => x[0].test(ua))?.[1], app = [[/Electron\//, '桌面版'], [/MicroMessenger/, '微信'], [/Edg(A|iOS)?\//, 'Edge'], [/Firefox\/|FxiOS/, 'Firefox'], [/Chrome\/|CriOS/, 'Chrome'], [/Safari\//, 'Safari']].find(x => x[0].test(ua))?.[1];
+  return on && app ? `${on}上的${/^[A-Z]/.test(app) ? ' ' : ''}${app}` : '不认识的设备';
+}
+const countryName = c => { if (!/^[A-Z]{2}$/.test(c)) return ''; try { return new Intl.DisplayNames('zh-CN', { type: 'region' }).of(c); } catch { return ''; } };
 
 // 给别的登录方式用（桌面版）：来源没被封，就照平常一样登录、记录
 export async function enterAs(c, u, how, sure) { await notBlocked(c); const mark = cookieOf(c.req, DEVICE); await enter(c, u, { ...c.by, name: u.name }, await deviceOf(c.d, mark, u.id), mark, how, sure); }
@@ -347,14 +354,14 @@ export const routes = {
 
 const ALERT = {
   code: n => ['danger', `有人知道${n}的密码`, '密码填对了，动态码不对。如果不是本人填错，请马上改密码。'],
-  new: (n, where, ts) => ['info', '您的账号在新设备上登录了', `${new Date(ts + 8 * HOUR).toISOString().slice(11, 16)}（北京时间），${where}。如果不是您，请到“我的账号”改密码，再请管理员在“在线设备”里把它踢掉。`],
+  new: (n, where, ts) => ['info', '您的账号在新设备上登录了', `${new Date(ts + 8 * HOUR).toISOString().slice(11, 16)}（北京时间），${where}。如果不是您，请马上到“我的账号”改密码，别的设备会一起退出。`],
   recover: n => ['danger', `有人用恢复码重设了${n}的密码`, '不是您的话，请马上改密码，并重新生成恢复码。'],
   rewrap: () => ['danger', '有人用恢复码换了主密钥', '不是您安排的话，请马上查一下 Cloudflare 账号。'],
   key: (n, name) => ['warning', `${n}的账号加了一把通行密钥`, `名字是“${name}”，用它登录不用填密码。如果不是本人加的，请马上到“我的账号”里删掉它，再改密码。`],
   company: (n, by) => ['warning', '公司资料被改过', `${by}改的。请核对合同上印的开户行和账号。`],
 };
 export async function notices(d, me) {
-  const admin = has(me, 'admin'), rows = await d.all(`SELECT * FROM alerts WHERE ts>?1 AND (kind LIKE 'key:%' OR kind LIKE 'new:%' OR kind IN (SELECT value FROM json_each(?2))) AND (user=?3 AND (kind LIKE 'key:%' OR kind LIKE 'new:%' OR kind='code') OR ?4 AND kind NOT LIKE 'new:%') ORDER BY ts DESC LIMIT 30`, Date.now() - 7 * DAY, JSON.stringify(Object.keys(ALERT)), me.id, +admin); // 新设备的提醒只给本人看
+  const admin = has(me, 'admin'), rows = await d.all(`SELECT * FROM alerts WHERE ts>?1 AND (kind LIKE 'key:%' OR kind LIKE 'new:%' OR kind IN (SELECT value FROM json_each(?2))) AND (user=?3 AND (kind LIKE 'key:%' OR kind LIKE 'new:%' OR kind='code') OR ?4 AND kind NOT LIKE 'new:%') ORDER BY kind LIKE 'new:%', ts DESC LIMIT 30`, Date.now() - 7 * DAY, JSON.stringify(Object.keys(ALERT)), me.id, +admin); // 新设备的提醒只给本人看
   const out = rows.map(r => { const [level, title, text] = ALERT[r.kind.split(':')[0]](r.name, r.note, r.ts); return { id: `alert:${r.kind}:${r.user}:${r.day}`, level, title, text: `${r.day.slice(5).replace('-', ' 月 ')} 日。${text}`, hash: admin ? '#audit' : '#me' }; });
   if (admin && !await d.one("SELECT 1 x FROM meta WHERE k='recovery_ok'")) out.unshift({ id: 'recovery', level: 'danger', title: '请换一个新的恢复码', text: '现在的恢复码没有确认抄好，或者已经用过了。请到“我的账号”里重新生成一个，抄下来收好。', hash: '#me' });
   return out;

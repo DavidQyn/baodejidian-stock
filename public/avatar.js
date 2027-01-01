@@ -53,4 +53,4 @@ Object.assign(ACT, {
   'avatar-color'(b) { pressed(b); avSet({ color: b.dataset.k }); },
   'avatar-pick': b => $('[data-av-file]', b.closest('form')).click(),
 });
-const avatarCard = () => card('头像', `<div class="pf-v6-l-flex pf-m-align-items-center"><div class="pf-v6-l-flex__item">${avatar(D.me, 'lg')}</div><div class="pf-v6-l-flex__item pf-m-flex-1">${D.me.avatar ? '右上角和账号管理里显示的就是它。' : '现在是按名字自动生成的图案，可以随机换一个，也可以用文字或照片。'}</div></div>`, btn('改头像', 'avatar'));
+const avatarRow = () => setRow('头像', D.me.avatar ? '右上角和账号管理里显示的就是它。' : '现在是按名字自动生成的图案，可以随机换一个，也可以用文字或照片。', btn('改头像', 'avatar'), { pic: avatar(D.me, 'lg') });

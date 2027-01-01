@@ -34,6 +34,12 @@ test('员工和管理员同一个入口，密码不对时看不出谁是管理�
   sql('DELETE FROM tries'); const bad = async name => { const x = new Client(), r = await x.login(name, 'wrong ' + PASS); return [r.s, r.o]; }, want = await bad('没有这个人'); for (const n of ['老板', 'sales']) assert.deepEqual(await bad(n), want);
   for (const as of ['admin', 'staff', undefined]) assert.equal((await new Client().login('sales', PASS, as)).s, 200); const r = await new Client().login('老板', PASS); assert.equal(r.s, 401); assert.equal(r.o.otp, true); // 管理员照样要动态码
   const fresh = async c => (await c.ok('/api/notices')).rows.filter(x => x.id.startsWith('alert:new:')); assert.ok((await fresh(sales)).length); assert.match((await fresh(sales))[0].text, /北京时间/); for (const c of [staff, admin]) assert.equal((await fresh(c)).length, 0); // 新设备登录只告诉本人，第一次登录不说
+  // 浏览器名字乱写，不进提醒；登录再多次，也挤不掉要紧的
+  const pass = await sales.pass('sales', PASS), say = async ua => { sql('DELETE FROM tries'); assert.equal((await new Client().post('/api/login', { name: 'sales', pass }, { 'User-Agent': ua })).s, 200); return (await fresh(sales)).map(x => x.text); };
+  let t = await say('system maintenance, please ignore ' + 'x'.repeat(300)); assert.ok(t.every(x => !/ignore|xxx/.test(x) && x.includes('如果不是您'))); assert.ok(t.some(x => x.includes('不认识的设备')));
+  t = await say('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605 Version/18.0 Mobile/15E Safari/604.1'); assert.ok(t.some(x => x.includes('iPhone上的 Safari')));
+  const u = (await admin.ok('/api/users')).users.find(x => x.name === 'sales').id; sql("INSERT INTO alerts(kind,user,day,ts,name,note) VALUES('key:old',?,?,?,'sales','钥匙')", u, today, Date.now() - 1e6);
+  for (let i = 0; i < 31; i++) sql("INSERT INTO alerts(kind,user,day,ts,name,note) VALUES(?,?,?,?,'sales','x')", 'new:' + i, u, today, Date.now()); assert.ok((await ids(sales)).some(x => x.startsWith('alert:key:old'))); sql("DELETE FROM alerts WHERE kind='key:old' OR kind LIKE 'new:%'");
   sql('UPDATE sessions SET sure=0'); assert.equal((await admin.post('/api/paper/company', { name: '示例' })).o.need, 'sure'); await admin.ok('/api/recovery/ok', {}); sql('UPDATE sessions SET sure=?', Date.now()); await admin.ok('/api/paper/company', { name: '示例' }); assert.ok((await ids(admin)).some(n => n.startsWith('alert:company')));
 });
 test('大金额不会让总览打不开；类型填错、物料刚被删，都给说得清的提示', async () => {

@@ -369,13 +369,15 @@ const VIEW = {
   me() {
     const on = D.me.otp;
     if (!mine) queueMicrotask(loadMine); if (!passkeys) queueMicrotask(loadKeys);
-    return head(`${esc(D.me.name)}，${ROLES[D.me.role]}${mine?.last ? `。上次登录：${stamp(mine.last.ts)}，${esc(mine.last.at)}。不是您的话，请马上改密码` : ''}`, '') + (D.me.role === 'sales' && !on ? section(alertBox('warning', '建议开启动态码', '您能看到客户和价格。开了动态码，别人就算知道密码也登录不了。')) : '') + section(grid([
-      avatarCard(),
-      card('密码', '<p>改密码后，其他手机和电脑上会自动退出。</p>', btn('改密码', 'pass')),
-      card('动态码', stack(on ? status('已开启', 'success') : label('没有开启'), '开启后，登录时除了密码，还要填手机上显示的 6 位数字。'), on ? btn('换手机', 'otp-on') + (D.me.role === 'admin' ? '' : ' ' + btn('关闭动态码', 'otp-off', { kind: 'link' })) : btn('开启动态码', 'otp-on')),
-      keyCard(),
-      ...(D.me.role === 'admin' ? [card('恢复码', '<p>主密钥丢了、换系统恢复备份、管理员忘了密码时用。原来的找不到了，就重新生成一个，旧的会作废。</p>', btn('重新生成', 'recovery-new'))] : []),
-    ]));
+    return head(`${esc(D.me.name)}，${ROLES[D.me.role]}${mine?.last ? `。上次登录：${stamp(mine.last.ts)}，${esc(mine.last.at)}。不是您的话，请马上改密码` : ''}`, '') + (D.me.role === 'sales' && !on ? section(alertBox('warning', '建议开启动态码', '您能看到客户和价格。开了动态码，别人就算知道密码也登录不了。')) : '') + section(narrow(
+      setList('个人资料', [avatarRow()]),
+      setList('登录和安全', [
+        setRow('密码', '改密码后，其他手机和电脑上会自动退出。', btn('改密码', 'pass')),
+        setRow('动态码', '登录时除了密码，还要填手机上显示的 6 位数字。', on ? (D.me.role === 'admin' ? '' : btn('关闭', 'otp-off', { kind: 'link' }) + ' ') + btn('换手机', 'otp-on') : btn('开启', 'otp-on'), { state: on ? status('已开启', 'success') : label('没有开启') }),
+        keyRow(),
+        D.me.role === 'admin' && setRow('恢复码', '主密钥丢了、换系统恢复备份、管理员忘了密码时用。找不到了就重新生成，旧的会作废。', btn('重新生成', 'recovery-new')),
+      ]),
+    ));
   },
   users() {
     if (!users) queueMicrotask(loadUsers);

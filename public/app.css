@@ -49,6 +49,9 @@ svg.pf-v6-c-avatar { display: block; }
 .av-colors { overflow-x: auto; }
 /* 卡片里的列表：左右和卡片里别的字对齐 */
 .pf-v6-c-card .pf-v6-c-data-list { --pf-v6-c-data-list__item-row--PaddingInlineStart: 0; --pf-v6-c-data-list__item-row--PaddingInlineEnd: 0; }
+/* 设置列表：头尾的线不要，下面接的内容和名称对齐 */
+.set-list { border-block-start: 0; } .set-list > .pf-v6-c-data-list__item:last-child { border-block-end: 0; }
+.set-below { padding-block-end: var(--pf-t--global--spacer--md); }
 /* 主题菜单每组的小标题 */
 .theme-title { margin-block-end: var(--pf-t--global--spacer--sm); font-weight: var(--pf-t--global--font--weight--body--bold); }
 /* 玻璃：PatternFly 把各块变成半透明，后面要有颜色才看得出来 */
