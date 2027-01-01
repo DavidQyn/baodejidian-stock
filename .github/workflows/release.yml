@@ -1,4 +1,5 @@
-# 推到 main 就跑测试，全过才把 release 往前移。Cloudflare 只部署 release，所以没测过的代码不会上线
+# 推到 main 就跑测试。全过，而且 versions.json 写了新版本，就打上 Git 标签，再把 release 移过来。
+# Cloudflare 只部署 release，所以上线的每一版都测过、都有标签
 name: 测过才上线
 on:
   push:
@@ -34,5 +35,5 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      # 不带 --force：只能往前移，移不动就报错
-      - run: git push origin HEAD:refs/heads/release
+      - run: git config user.name github-actions && git config user.email 41898282+github-actions@users.noreply.github.com
+      - run: node tools/release.mjs
