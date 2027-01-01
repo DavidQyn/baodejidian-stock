@@ -10,10 +10,20 @@
   unicode-range: U+0000-024F, U+2000-2017, U+201E-206F, U+20A0-20BF, U+2122;
 }
 :root {
-  --pf-t--global--font--family--body: "Red Hat Text", "PingFang SC", "Noto Sans SC", "Noto Sans CJK SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
-  --pf-t--global--font--family--heading: "Red Hat Display", "PingFang SC", "Noto Sans SC", "Noto Sans CJK SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  --pf-t--global--font--family--body: "Red Hat Text", "PingFang SC", "Noto Sans SC", "Noto Sans CJK SC", "Source Han Sans SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  --pf-t--global--font--family--heading: "Red Hat Display", "PingFang SC", "Noto Sans SC", "Noto Sans CJK SC", "Source Han Sans SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
   color-scheme: light;
 }
+/* 和公司官网一样：苹果设备用系统自带的字体，不下载。成段的字 16 像素，按钮、表格、表单照 PatternFly 的 14 像素 */
+html.apple {
+  --pf-t--global--font--family--body: -apple-system, "PingFang SC", sans-serif;
+  --pf-t--global--font--family--heading: -apple-system, "PingFang SC", sans-serif;
+}
+#page-title + p, .pf-v6-c-login__main-header-desc, .pf-v6-c-login__footer > p, .pf-v6-c-modal-box__body > p { font-size: var(--pf-t--global--font--size--body--lg); line-height: 1.6; }
+.pf-v6-c-card { --pf-v6-c-card__body--FontSize: var(--pf-t--global--font--size--body--lg); }
+.pf-v6-c-card .pf-v6-c-data-list { --pf-v6-c-data-list--FontSize: var(--pf-t--global--font--size--body--lg); }
+/* 数字一样宽，上下行对得齐 */
+.pf-v6-c-table, .pf-v6-c-data-list, .pf-v6-c-description-list, .pf-v6-c-pagination { font-variant-numeric: tabular-nums; }
 /* 官方变量写在 :root 上，深色时这里要跟着改原生日期选择器和滚动条 */
 :root.pf-v6-theme-dark { color-scheme: dark; }
 body { background: var(--pf-t--global--background--color--secondary--default); -webkit-text-size-adjust: 100%; }
@@ -51,6 +61,7 @@ svg.pf-v6-c-avatar { display: block; }
 .pf-v6-c-card .pf-v6-c-data-list { --pf-v6-c-data-list__item-row--PaddingInlineStart: 0; --pf-v6-c-data-list__item-row--PaddingInlineEnd: 0; }
 /* 设置列表：头尾的线不要，下面接的内容和名称对齐 */
 .set-list { border-block-start: 0; } .set-list > .pf-v6-c-data-list__item:last-child { border-block-end: 0; }
+.set-list select { inline-size: 15rem; max-inline-size: 100%; }
 .set-below { padding-block-end: var(--pf-t--global--spacer--md); }
 /* 主题菜单每组的小标题 */
 .theme-title { margin-block-end: var(--pf-t--global--spacer--sm); font-weight: var(--pf-t--global--font--weight--body--bold); }

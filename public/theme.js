@@ -2,6 +2,7 @@
 // 主题、深浅色、对比度三样，都是 PatternFly 自带的。选过就记住，放在 head 里先跑，避免打开时闪一下
 'use strict';
 (() => {
+  if (/Mac|iPhone|iPad|iPod/.test(navigator.userAgent)) document.documentElement.classList.add('apple'); // 字体用系统自带的
   const dark = matchMedia('(prefers-color-scheme: dark)'), more = matchMedia('(prefers-contrast: more)');
   // 空的是默认：主题用 PatternFly 原样，深浅色和对比度跟随系统
   const KEYS = { look: ['', 'felt'], theme: ['', 'light', 'dark'], contrast: ['', 'normal', 'high', 'glass'] }, now = {};
