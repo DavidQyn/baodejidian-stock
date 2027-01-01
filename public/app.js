@@ -236,13 +236,13 @@ wideNav.addEventListener('change', () => setNav(wideNav.matches));
 document.addEventListener('themechange', () => { const b = $('[data-menu="theme"]'); if (b) b.firstElementChild.innerHTML = icon(isDark() ? 'moon' : 'sun'); });
 const whoKey = () => `${D.me.id}/${D.me.role}/${D.me.name}/${D.me.avatar}`; // 变了就重画外框
 function shell() {
-  const H = B + '--hamburger-icon', name = esc(D.me.name);
+  const H = B + '--hamburger-icon', name = esc(D.me.name), first = !$('#main'), login = $('#app > .pf-v6-c-login');
   $('#app').innerHTML = `<div class="pf-v6-c-page"><div class="pf-v6-c-skip-to-content"><a class="${B} pf-m-primary" href="#main" data-act="skip"><span class="${B}__text">跳到正文</span></a></div>
     <header class="pf-v6-c-masthead"><div class="pf-v6-c-masthead__main"><span class="pf-v6-c-masthead__toggle"><button class="${B} pf-m-hamburger pf-m-plain" type="button" data-act="menu" aria-label="菜单" aria-expanded="false"><span class="${B}__icon"><svg viewBox="0 0 10 10" class="${H} pf-v6-svg" width="1em" height="1em" aria-hidden="true"><path class="${H}--top" d="M1,1 L9,1"/><path class="${H}--middle" d="M1,5 L9,5"/><path class="${H}--arrow" d="M1,5 L1,5 L1,5"/><path class="${H}--bottom" d="M9,9 L1,9"/></svg></span></button></span><div class="pf-v6-c-masthead__brand pf-v6-u-align-items-center"><a class="pf-v6-c-masthead__logo brand" href="#home">${brand('lg')}</a></div></div>
     <div class="pf-v6-c-masthead__content"><div class="pf-v6-c-toolbar pf-m-static"><div class="pf-v6-c-toolbar__content"><div class="pf-v6-c-toolbar__content-section pf-m-align-items-center"><div class="pf-v6-c-toolbar__item pf-m-align-end" data-bell>${bell()}</div><div class="pf-v6-c-toolbar__item">${menuToggle('', 'theme', { icon: isDark() ? 'moon' : 'sun', caret: 1, title: '主题和深浅色' })}</div><div class="pf-v6-c-toolbar__item pf-m-hidden pf-m-visible-on-md">${menuToggle(D.me.name, 'user', { avatar: avatar(D.me) })}</div><div class="pf-v6-c-toolbar__item pf-m-hidden-on-md">${menuToggle('', 'user', { avatar: avatar(D.me), mod: 'pf-m-plain', title: `账号 ${name}` })}</div></div></div></div></div></header>
     <div class="pf-v6-c-page__sidebar"><div class="pf-v6-c-page__sidebar-main"><div class="pf-v6-c-page__sidebar-body"><nav class="pf-v6-c-nav" aria-label="主菜单">${PAGES.filter(x => x[1].some(p => can(p[2]))).map(([group, list], g) => `<section class="pf-v6-c-nav__section" aria-labelledby="nav-${g}"><h2 class="pf-v6-c-nav__section-title" id="nav-${g}">${group}</h2><ul class="pf-v6-c-nav__list" role="list">${list.filter(p => can(p[2])).map(([k, t]) => `<li class="pf-v6-c-nav__item"><a href="#${k}" class="pf-v6-c-nav__link" data-nav="${k}"><span class="pf-v6-c-nav__link-text">${t}</span></a></li>`).join('')}</ul></section>`).join('')}</nav></div></div></div>
     <div class="pf-v6-c-page__drawer"><div class="pf-v6-c-drawer" id="notices"><div class="pf-v6-c-drawer__main"><div class="pf-v6-c-drawer__content"><div class="pf-v6-c-page__main-container" tabindex="-1"><main class="pf-v6-c-page__main" id="main" tabindex="-1"></main></div></div><div class="pf-v6-c-drawer__panel pf-m-width-33" hidden><div class="pf-v6-c-drawer__body pf-m-no-padding"><div class="pf-v6-c-notification-drawer" data-notices></div></div></div></div></div></div></div>`;
-  shell.who = whoKey(); setNav(wideNav.matches);
+  shell.who = whoKey(); setNav(wideNav.matches); if (first) arrive(login);
 }
 const pageOf = k => PAGES.flatMap(p => p[1]).find(p => p[0] === k);
 const section = (html, mod = '') => `<section class="pf-v6-c-page__main-section ${mod}"><div class="pf-v6-c-page__main-body">${html}</div></section>`;
@@ -262,11 +262,12 @@ function draw() {
   const door = (D.me.role === 'admin' ? '/admin' : '/') + hash; // 网址跟着身份走，退出后回到对的登录口
   if (location.pathname + location.hash !== door) history.replaceState(null, '', door);
   if (!$('#main') || shell.who !== whoKey()) shell();
-  for (const a of $$('[data-nav]')) { const on = a.dataset.nav === page; a.classList.toggle('pf-m-current', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }
+  navFrom(() => { for (const a of $$('[data-nav]')) { const on = a.dataset.nav === page; a.classList.toggle('pf-m-current', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); } });
   document.title = pageOf(page)[1] + ' · 宝德机电库存管理';
   const bar = $('.pf-v6-c-toolbar__expandable-content.pf-m-expanded')?.id;
   if (page === 'items' && subId) { const id = subId; subId = ''; history.replaceState(null, '', location.pathname + '#items'); queueMicrotask(() => { if (!layers.length) itemView(item(id)); }); } // 从通知点进来的，直接打开那个物料
-  keepFocus(() => { $('#main').innerHTML = VIEW[page]() + footer(); placeFilters(); if (bar && $('#' + bar) && !wideBar.matches) openFilters($('#' + bar).closest('[data-bar]'), true); });
+  const same = draw.page === page + '/' + subId; draw.page = page + '/' + subId;
+  (same ? shift : f => f())(() => keepFocus(() => { $('#main').innerHTML = VIEW[page]() + footer(); placeFilters(); if (bar && $('#' + bar) && !wideBar.matches) openFilters($('#' + bar).closest('[data-bar]'), true); }));
 }
 // 重画列表时，光标还留在原来的按钮或输入框里
 function keepFocus(fn) {
@@ -309,7 +310,7 @@ const listBar = (list, find, extra) => toolbar(list, { find, q: LIST[list].q, fi
 // 只重画列表、条件和数量，搜索框不动，打拼音时不会断
 function redraw(list) {
   if (!$('#list')) return;
-  keepFocus(() => { const c = $(`[data-chips="${list}"]`); c.innerHTML = chipsOf(list); c.hidden = !c.innerHTML; $('#list').innerHTML = TABLE[list](); $(`[data-count="${list}"]`).innerHTML = countOf(list); });
+  shift(() => keepFocus(() => { const c = $(`[data-chips="${list}"]`); c.innerHTML = chipsOf(list); c.hidden = !c.innerHTML; $('#list').innerHTML = TABLE[list](); $(`[data-count="${list}"]`).innerHTML = countOf(list); }));
 }
 function changed(list) { LIST[list].page = 1; if (list === 'moves') { LIST.moves.all = ''; loadMoves(); } else redraw(list); }
 
@@ -337,7 +338,7 @@ const phone = matchMedia('(max-width: 47.99rem)');
 const itemList = rows => { const X = 'pf-v6-c-data-list', F = 'pf-v6-l-flex', two = (a, b) => `<div class="${F} pf-m-justify-content-space-between pf-m-align-items-center pf-m-nowrap pf-m-column-gap-md"><div class="${F}__item pf-m-flex-1 item-cut">${a}</div><div class="${F}__item pf-v6-u-text-nowrap">${b}</div></div>`;
   return `<ul class="${X} pf-m-compact item-list" role="list" aria-label="库存">${rows.map(i => `<li class="${X}__item pf-m-clickable" data-act="item" data-id="${i.id}"><div class="${X}__item-row"><div class="${X}__item-content"><div class="${X}__cell">${two(link(i.name, 'item', { id: i.id }), `<strong>${amount(i.qty, i.unit)}</strong>`)}${two(stLabel(i), i.loc ? `<span class="pf-v6-u-text-color-subtle">${esc(i.loc)}</span>` : '')}</div></div></div></li>`).join('')}</ul>`; };
 const docCell = m => `<span class="${m.voided_by ? 'voided' : ''}">${btn(m.no, 'doc', { kind: 'link inline', cls: 'pf-v6-u-text-nowrap', data: { no: m.no } })}</span>${small(esc(m.date))}`;
-const typeCell = m => `${label(m.kind, COLOR[m.type])}${m.voided_by ? ' ' + label('已冲销') : ''}`;
+const typeCell = m => `${label(m.kind, COLOR[m.type])}${m.voided_by ? ' ' + label('已冲销') : m.back && m.type !== 'count' ? ' ' + label('已撤回') : ''}`;
 const about = m => esc([m.party, m.ref, m.batch && '批次 ' + m.batch, m.person, m.note, m.void_no && '冲销 ' + m.void_no].filter(Boolean).join('，'));
 const byCell = m => `${esc(m.user)}${small(stamp(m.ts))}`;
 const moveCols = {
@@ -480,10 +481,10 @@ async function docView(no) {
     let rows = [], r; const p = new URLSearchParams({ q: no });
     do { r = await call('/api/moves?' + p); rows = rows.concat(r.rows.filter(m => m.no === no)); if (r.rows.length) p.set('before', r.rows.at(-1).id); } while (r.more && r.rows.at(-1)?.no === no);
     if (!L.el.isConnected) return; const m = rows[0]; if (!m) throw new Error('找不到这张单');
-    $('[data-doc]', L.el).innerHTML = stack(m.voided_by ? alertBox('warning', '这张单已经冲销', `冲销单号 ${esc(m.voided_by)}，数量已经退回去了。`) : '',
+    $('[data-doc]', L.el).innerHTML = stack(m.back ? alertBox('warning', '这张单跟着导入一起撤回了', '数量已经减回去，不用再冲销。') : m.voided_by ? alertBox('warning', '这张单已经冲销', `冲销单号 ${esc(m.voided_by)}，数量已经退回去了。`) : '',
       describe([['类型', label(m.kind, COLOR[m.type])], ['日期', esc(m.date)], [PARTY[m.kind] || '供应商或客户', esc(m.party)], ['相关单号', esc(m.ref)], ['经手人', esc(m.person)], ['冲销的单', esc(m.void_no)], ['备注', esc(m.note)], ['录入', `${esc(m.user)}，${stamp(m.ts)}`]]),
       table('单据明细', [{ t: '物料', c: nameCell }, { t: '批次', c: x => esc(x.batch) }, moveCols.qty, moveCols.after], rows.reverse()));
-    if (can(2) && m.type !== 'void' && !m.voided_by) $('footer', L.el).insertAdjacentHTML('afterbegin', btn('冲销这张单', 'void', { kind: 'danger', data: { doc: m.doc, no: m.no } }));
+    if (can(2) && m.type !== 'void' && !m.voided_by && !m.back) $('footer', L.el).insertAdjacentHTML('afterbegin', btn('冲销这张单', 'void', { kind: 'danger', data: { doc: m.doc, no: m.no } }));
   } catch (e) { if (L.el.isConnected) $('[data-doc]', L.el).innerHTML = alertBox('danger', e.message); }
 }
 function voidForm(doc, no) {
@@ -573,7 +574,7 @@ function drawWizard(L, first) {
     <main class="${X}__main" tabindex="-1"><div class="${X}__main-body"><div class="pf-v6-l-stack pf-m-gutter"><div class="pf-v6-l-stack__item" data-err aria-live="polite" hidden></div><div class="pf-v6-l-stack__item">${STEP_BODY[W.step](W)}</div></div></div></main></div>
     <footer class="${X}__footer">${actions([W.step ? btn('上一步', 'wiz-back', { attrs: lock }) : '', W.step < 2 ? btn('下一步', 'wiz-next', { kind: 'primary' }) : btn('确认' + t, 'wiz-save', { kind: 'primary' })].filter(Boolean), [btn('取消', 'close', { kind: 'link' })])}</footer></div>`;
   const f = W.step === 0 ? $('input[type=radio]:checked', L.el) : W.step === 1 && W.first.length ? $(`[data-qty="${W.first.at(-1)}"]`, L.el) : null;
-  (f || (first ? $('.' + X + '__nav-link', L.el) : $('main', L.el))).focus({ preventScroll: !!f });
+  stepIn(L, W.step); (f || (first ? $('.' + X + '__nav-link', L.el) : $('main', L.el))).focus({ preventScroll: !!f });
 }
 const PICK = 50;
 function pickRows(W) { // 选过的排最前，其余按搜索结果
@@ -874,7 +875,7 @@ function route() {
     closeAll();
   }
   if (to === page && id === subId) return; page = to; subId = id; if (to === 'moves') M.rows = null; if (to === 'users') users = null; if (to === 'audit') { audit = null; auditQ = ''; }
-  draw(); const M0 = $('#main'); M0.classList.remove('turn'); void M0.offsetWidth; M0.classList.add('turn'); clearTimeout(route.t); route.t = setTimeout(() => M0.classList.remove('turn'), 600); M0.scrollTop = 0; $('#main').focus({ preventScroll: true });
+  const at = PAGES.flatMap(p => p[1]).findIndex(p => p[0] === page) + (subId ? .5 : 0), dir = at >= (route.at ?? at) ? 1 : -1; route.at = at; turnTo($('#main'), dir, () => { draw(); $('#main').scrollTop = 0; }); $('#main').focus({ preventScroll: true });
 }
 phone.addEventListener('change', () => { if (D && page === 'items') draw(); }); addEventListener('hashchange', route); addEventListener('popstate', () => { if (!D) start(); });
 // 别人改了库存，这里也跟上。正在填东西、开着弹窗或菜单时不打断

@@ -39,12 +39,12 @@ function homeChart(now = -1) {
   const box = $('[data-chart]'); if (!box) return; const days = homeDays(), W = Math.floor(box.clientWidth); if (W < 80) return;
   const H = 200, L = 28, T = 8, BM = 24, top = Math.max(1, ...days.flatMap(x => [x.in, x.out])), step = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 5000].find(s => top / s <= 4) || top, max = Math.ceil(top / step) * step;
   const slot = (W - L) / days.length, w = Math.max(2, Math.min(24, (slot * 0.7 - 2) / 2)), y = v => T + (H - T - BM) * (1 - v / max), base = y(0), num1 = n => Math.round(n * 100) / 100;
-  const bar = (k, v, x) => { if (!v) return ''; const h = base - y(v), r = Math.min(4, w / 2, h); return `<path class="${HOME_BAR[k]}" d="M${num1(x)} ${base}v${num1(-(h - r))}q0 ${-r} ${r} ${-r}h${num1(w - 2 * r)}q${r} 0 ${r} ${r}v${num1(h - r)}z"/>`; };
+  const bar = (k, v, x) => { if (!v) return ''; const h = base - y(v), r = Math.min(4, w / 2, h); return `<path data-bar class="${HOME_BAR[k]}" d="M${num1(x)} ${base}v${num1(-(h - r))}q0 ${-r} ${r} ${-r}h${num1(w - 2 * r)}q${r} 0 ${r} ${r}v${num1(h - r)}z"/>`; };
   let g = ''; for (let v = 0; v <= max; v += step) g += `<line class="chart-grid" x1="${L}" x2="${W}" y1="${num1(y(v))}" y2="${num1(y(v))}"/><text class="chart-text" x="${L - 8}" y="${num1(y(v))}" text-anchor="end" dominant-baseline="middle">${v}</text>`;
   const every = Math.max(1, Math.ceil(44 / slot)), last = days.length - 1; // 日期排不下就隔几天写一个，从今天往前数
   const bars = days.map((d, i) => { const x = L + slot * i + slot / 2; return `${i === now ? `<rect class="chart-on" x="${num1(L + slot * i)}" y="${T}" width="${num1(slot)}" height="${base - T}"/>` : ''}${bar('in', d.in, x - w - 1)}${bar('out', d.out, x + 1)}${(last - i) % every ? '' : `<text class="chart-text" x="${num1(Math.min(x, W - 14))}" y="${H - 6}" text-anchor="middle">${Number(d.date.slice(5, 7))}/${Number(d.date.slice(8))}</text>`}`; }).join('');
-  let svg = $('svg.chart-svg', box); if (!svg) { box.innerHTML = '<svg class="chart-svg" aria-hidden="true"></svg><div class="chart-tip" hidden></div>'; svg = $('svg', box); }
-  svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('width', W); svg.setAttribute('height', H); svg.innerHTML = g + bars;
+  let svg = $('svg.chart-svg', box); const fresh = !svg; if (!svg) { box.innerHTML = '<svg class="chart-svg" aria-hidden="true"></svg><div class="chart-tip" hidden></div>'; svg = $('svg', box); }
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('width', W); svg.setAttribute('height', H); svg.innerHTML = g + bars; if (fresh && canMove()) grow(box);
   const tip = $('.chart-tip', box), d = days[now]; tip.hidden = !d; box.dataset.now = now; if (!d) return;
   tip.innerHTML = `<div class="pf-v6-c-tooltip pf-m-top" role="tooltip"><div class="pf-v6-c-tooltip__content pf-m-text-align-left"><div>${homeDay(d.date)}</div><div><b>${d.in}</b> 张入库</div><div><b>${d.out}</b> 张出库</div></div></div>`;
   const x = L + slot * now + slot / 2, tw = tip.offsetWidth, th = tip.offsetHeight; tip.style.left = Math.max(0, Math.min(x - tw / 2, W - tw)) + 'px'; tip.style.top = Math.min(y(Math.max(d.in, d.out)), base) - th - 8 + 'px';
