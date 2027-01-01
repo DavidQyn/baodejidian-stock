@@ -49,8 +49,9 @@ async function keyAdd() {
 }
 // “我的账号”里的卡片
 function keyCard() {
-  const rows = passkeys?.keys.map(k => `<li><strong>${esc(k.name)}</strong> ${btn('删除', 'passkey-del', { kind: 'link inline danger', data: { id: k.id } })}${small(`${k.host === passkeys.host ? '' : `只能在 ${esc(k.host)} 用。`}${stamp(k.made)} 加的${k.used ? `，上次用是 ${stamp(k.used)}` : '，还没用过'}`)}</li>`).join('');
-  return card('通行密钥', stack('用指纹、人脸或 PIN 登录，不用填密码和动态码。密码照样能用。', rows ? `<ul class="pf-v6-c-list pf-m-plain" role="list">${rows}</ul>` : passkeys ? label('还没有加') : spinner('md')), HAS_KEY ? btn('加一把', 'passkey-add') : small('这个浏览器不支持通行密钥。'));
+  // PatternFly 的 Data list：名字和时间在左，删除在右
+  const X = 'pf-v6-c-data-list', rows = passkeys?.keys.map(k => `<li class="${X}__item" aria-labelledby="key-${esc(k.id)}"><div class="${X}__item-row"><div class="${X}__item-content"><div class="${X}__cell"><strong id="key-${esc(k.id)}">${esc(k.name)}</strong>${k.host === passkeys.host ? '' : small(`只能在 ${esc(k.host)} 用`)}${small(`${stamp(k.made)} 加的`)}${small(k.used ? `上次用是 ${stamp(k.used)}` : '还没用过')}</div></div><div class="${X}__item-action"><div class="${X}__action">${btn('删除', 'passkey-del', { kind: 'link danger', data: { id: k.id } })}</div></div></div></li>`).join('');
+  return card('通行密钥', stack('用指纹、人脸或 PIN 登录，不用填密码和动态码。密码照样能用。', rows ? `<ul class="pf-v6-c-data-list" role="list" aria-label="通行密钥">${rows}</ul>` : passkeys ? label('还没有加') : spinner('md')), HAS_KEY ? btn('加一把', 'passkey-add') : small('这个浏览器不支持通行密钥。'));
 }
 Object.assign(ACT, {
   'passkey-login': keyLogin, 'passkey-add': keyAdd, 'passkey-modal': () => { const L = top1(); return run(L, L.passkey); },
