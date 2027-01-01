@@ -10,8 +10,7 @@ export const CAPS = {
   staff: ['stock', 'stock.w', 'order', 'order.w'],
   viewer: ['stock', 'order'],
 };
-// root 不是另一种角色，是管理员里再加一项（users.root），所以管理员能做的 root 都能做
-export const has = (me, cap) => !!me && (cap === 'root' ? me.role === 'admin' && !!me.root : (CAPS[me.role] || []).includes(cap));
+export const has = (me, cap) => !!me && (CAPS[me.role] || []).includes(cap);
 
 export const text = (v, label, max = 100, need = false, field) => {
   v = v == null ? '' : String(v).normalize('NFC').replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069]+/g, ' ').trim();

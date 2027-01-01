@@ -2,7 +2,6 @@
 // 下载备份、恢复备份。备份里没有账号和密码，也没有图纸文件
 // 文件格式：第一行是说明（JSON，带钥匙编号和恢复码那一份锁），后面每行是一段加密的内容，按顺序编号，最后一段是结尾。少一行、换位置、改一个字都恢复不了
 import { Bad, audit, has, intId, isErr, today } from './lib.js';
-import { passed } from './asks.js';
 import { adopt, openBytes, sealBytes } from './vault.js';
 
 const ROWS = 1000, SIZE = 25e4; // 一段最多这么多行、这么多字节。数据库一次最多读写 2 MB
@@ -66,7 +65,6 @@ export async function auto(c, tables, by = null) {
   await d.batch([d.q("DELETE FROM meta WHERE k='auto_run'"), note(d, 'auto_at', at), note(d, 'auto_month', month), ...(who ? [] : [note(d, 'auto_day', day)]), audit(d, { name: who || '系统' }, who ? '手动备份到云端' : '自动备份', `${Math.ceil(size / 1024)} KB`)]);
   return { at, ...info };
 }
-const stampOf = at => new Date(at + 8 * 3600e3).toISOString().slice(0, 16).replace('T', ' ');
 const store = env => { if (!env.BACKUP) throw new Bad('这个系统没有接上自动备份', 503); return env.BACKUP; };
 async function read(text, env, raw, code) {
   const bad = () => new Bad('备份文件不完整，或者被改过，没有恢复'), lines = String(text ?? '').split('\n').filter(Boolean); let head;
@@ -79,15 +77,15 @@ async function read(text, env, raw, code) {
   if (!parts.pop()?.end) throw bad(); return { parts, next };
 }
 export const backupRoutes = tables => ({
-  'GET /api/backup': ['admin', c => dump(c, tables), { sure: true, ask: async c => (!c.approved && (c.url.searchParams.get('next') || await passed(c, 'backup')) ? null : { say: '下载一份完整备份', what: 'backup' }) }],
+  'GET /api/backup': ['admin', c => dump(c, tables), { sure: true }],
   'GET /api/backups': ['admin', async ({ env }) => (env.BACKUP ? { list: (await env.BACKUP.list({ prefix: 'done/' })).keys.map(k => ({ at: Number(k.name.slice(5)), ...k.metadata })).reverse() } : { list: [], off: true })],
   'POST /api/backups': ['admin', c => { store(c.env); return auto(c, tables, c.by); }, { sure: true }],
   'GET /api/backups/part': ['admin', async ({ d, env, url, by }) => {
     const at = intId(url.searchParams.get('at')), n = Number(url.searchParams.get('n')), kv = store(env), { metadata: x } = await kv.getWithMetadata('done/' + at);
     if (!x || !Number.isInteger(n) || n < 0 || n >= x.parts) throw new Bad('这份备份已经过期删掉了', 404); const part = await kv.get(partKey(at, n)); if (part == null) throw new Bad('这份备份少了一段，请换一份', 404);
-    if (!n) await audit(d, by, '下载云端备份', stampOf(at)).run(); if (n === x.parts - 1) await d.run("INSERT INTO meta(k,v) VALUES('backup_at',?) ON CONFLICT(k) DO UPDATE SET v=max(CAST(v AS INTEGER),CAST(excluded.v AS INTEGER))", String(at)); return { part, parts: x.parts };
-  }, { sure: true, ask: async c => { const at = intId(c.url.searchParams.get('at')), what = `part-${at}`; return !c.approved && await passed(c, what) ? null : { say: `下载云端备份 ${stampOf(at)}`, what, q: { at, n: 0 } }; } }],
-  'POST /api/restore': ['root', async ({ d, b, by, env, raw }) => {
+    if (!n) await audit(d, by, '下载云端备份', new Date(at + 8 * 3600e3).toISOString().slice(0, 16).replace('T', ' ')).run(); if (n === x.parts - 1) await d.run("INSERT INTO meta(k,v) VALUES('backup_at',?) ON CONFLICT(k) DO UPDATE SET v=max(CAST(v AS INTEGER),CAST(excluded.v AS INTEGER))", String(at)); return { part, parts: x.parts };
+  }, { sure: true }],
+  'POST /api/restore': ['admin', async ({ d, b, by, env, raw }) => {
     const { parts, next } = await read(b.backup, env, raw, b.recovery), used = 'SELECT 1 x WHERE ' + tables.filter(t => t !== 'web_enquiries').map(t => `EXISTS(SELECT 1 FROM ${t}${t === 'sheets' ? ' WHERE undone=0' : ''})`).join(' OR ');
     const st = [d.q('DELETE FROM sheets WHERE undone>0'), d.guard(`NOT EXISTS(${used})`), d.q('DELETE FROM web_enquiries')], /* 已经撤回的导入日志、陌生人在官网提交的，都不算已有数据 */ n = {}, check = [], known = {};
     if (next) st.push(d.guard("EXISTS(SELECT 1 FROM meta WHERE k='vault' AND v=?)", raw), d.q("UPDATE meta SET v=? WHERE k='vault'", next.raw), d.q("DELETE FROM meta WHERE k='paper_company'"), d.q('DELETE FROM uploads'), d.q('DELETE FROM drawing_chunks')); // 用旧密钥存的，以后打不开

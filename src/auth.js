@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // 账号、登录、动态码、安全记录
 import { Bad, CAPS, alarm, audit, has, intId, isErr, like, text } from './lib.js';
-import { dropAsks } from './asks.js';
 import { b64u, bytes, challenge, enroll, verify } from './webauthn.js';
 import { goodPepper, mac, makeVault, openOtp, openVault, rand, recode, rewrap, sealOtp, withCode } from './vault.js';
 
@@ -83,9 +82,9 @@ export { address };
 const notBlocked = async c => { if (await c.d.one('SELECT 1 x FROM blocks WHERE net=? AND until>?', network(c.ip), Date.now())) { throw new Bad('这个网络暂时不能登录，请找管理员。管理员请换手机流量登录，再到“在线设备”里解封', 403); } };
 export async function whoQuery(req, d) {
   const t = tokenOf(req), now = Date.now();
-  return d.q(`SELECT u.id,u.name,u.role,u.root,u.otp IS NOT NULL otp,u.must,s.sure,s.seen,s.rowid sid,s.ip4,s.ip6,EXISTS(SELECT 1 FROM passkeys WHERE user=u.id AND host=?3) passkey FROM sessions s JOIN users u ON u.id=s.user WHERE s.hash=?1 AND s.exp>?2 AND u.off=0 AND ${alive(now)} AND NOT EXISTS(SELECT 1 FROM blocks WHERE net=?4 AND until>?2)`, await sha(t || ''), now, new URL(req.url).hostname, network(ipOf(req)));
+  return d.q(`SELECT u.id,u.name,u.role,u.otp IS NOT NULL otp,u.must,s.sure,s.seen,s.rowid sid,s.ip4,s.ip6,EXISTS(SELECT 1 FROM passkeys WHERE user=u.id AND host=?3) passkey FROM sessions s JOIN users u ON u.id=s.user WHERE s.hash=?1 AND s.exp>?2 AND u.off=0 AND ${alive(now)} AND NOT EXISTS(SELECT 1 FROM blocks WHERE net=?4 AND until>?2)`, await sha(t || ''), now, new URL(req.url).hostname, network(ipOf(req)));
 }
-export const whoOf = u => u && { ...u, otp: !!u.otp, must: !!u.must, passkey: !!u.passkey, root: has(u, 'root'), caps: [...(CAPS[u.role] || []), ...(has(u, 'root') ? ['root'] : [])] };
+export const whoOf = u => u && { ...u, otp: !!u.otp, must: !!u.must, passkey: !!u.passkey, caps: CAPS[u.role] || [] };
 // 登录以后、做事以前再查一遍。cap 是空的那些接口（改密码、动态码、退出）不受影响
 export async function gate(req, d, me, cap, opt) {
   // 一次连接只有一种地址，两种都用过就两种都记着
@@ -156,9 +155,6 @@ export const schema = [['auth-1', [
   `CREATE TABLE blocks(net TEXT PRIMARY KEY, until INTEGER NOT NULL, by TEXT NOT NULL, made INTEGER NOT NULL) WITHOUT ROWID`,
 ]], ['auth-8', [`ALTER TABLE audit ADD COLUMN agent TEXT NOT NULL DEFAULT ''`]], ['auth-9', ['say4', 'say6'].map(k => `ALTER TABLE sessions ADD COLUMN ${k} TEXT NOT NULL DEFAULT ''`)], ['auth-10', [`UPDATE users SET avatar='' WHERE avatar LIKE 'data:%' AND avatar NOT LIKE 'data:image/jpeg;%'`]], ['auth-11', [
   'ALTER TABLE devices ADD COLUMN otp INTEGER NOT NULL DEFAULT 0', `ALTER TABLE devices ADD COLUMN tag TEXT NOT NULL DEFAULT ''`, // 这台设备上次填对动态码的时间；tag 是第一次的记号，换了记号也不变，输错的次数按它算
-]], ['auth-12', [
-  // root：第一个建的账号就是。以前装好的，是最早那个还在用的管理员
-  'ALTER TABLE users ADD COLUMN root INTEGER NOT NULL DEFAULT 0', `UPDATE users SET root=1 WHERE id=(SELECT min(id) FROM users WHERE role='admin' AND off=0)`,
 ]]];
 
 // 头像只收四种：空的（自动）、g:图案的种子、t:颜色:一两个字、缩小过的小图。小图只收 JPEG，宽高从文件里读，不信页面说的
@@ -242,18 +238,10 @@ const acts = (...a) => `act IN (${a.map(x => `'${x}'`).join(',')})`;
 const ACTS = {
   login: acts('登录', '允许桌面版登录'), fail: "(act IN ('登录失败','登录没完成') OR act LIKE '%锁 15 分钟%')",
   key: acts('改密码', '开启动态码', '关闭动态码', '加通行密钥', '删通行密钥', '用恢复码重设密码', '用恢复码换主密钥', '重新生成恢复码', '确认抄好了恢复码'),
-  user: acts('建立第一个管理员', '新增账号', '修改账号', '踢下线', '按网络踢下线', '封网络', '解封网络', '删掉安全提醒', '改登录规矩', '发起 root 变动', '取消 root 变动', 'root 变动'),
-  ask: acts('提出申请', '批准申请', '拒绝申请', '撤回申请', '执行申请'),
+  user: acts('建立第一个管理员', '新增账号', '修改账号', '踢下线', '按网络踢下线', '封网络', '解封网络', '删掉安全提醒', '改登录规矩'),
   data: "(act LIKE '%备份%' OR act LIKE '导入%' OR act LIKE '导出%' OR act IN ('撤回导入','下载图纸','读取全部客户联系方式'))",
 };
 const DEVICES = { iPhone: "agent LIKE '%iPhone%'", iPad: "agent LIKE '%iPad%'", Android: "agent LIKE '%Android%'", Windows: "agent LIKE '%Windows%'", Mac: "agent LIKE '%Macintosh%'", app: "agent LIKE '%BaodejidianWrapper/%'", none: "agent=''" };
-
-// 管理员改员工的权限、停用、启用，要 root 批准；新建员工账号、重设密码不用
-const ROLE = { staff: '仓管', sales: '业务', viewer: '只看', admin: '管理员' };
-async function askUser({ d, b }) {
-  if (b.id == null) return null; const id = intId(b.id), role = String(b.role), off = b.off ? 1 : 0, u = await d.one('SELECT name, role, off FROM users WHERE id=?', id); if (!u || u.role === 'admin' || role === 'admin' || !Object.hasOwn(ROLE, role)) return null; // 这几种后面会直接拒绝
-  const what = [role !== u.role && `权限从${ROLE[u.role]}改成${ROLE[role]}`, off !== u.off && (off ? '停用' : '重新启用')].filter(Boolean); return what.length ? { say: `账号“${u.name}”${what.join('，')}`, b: { id, role, off: !!off } } : null;
-}
 
 // [需要的权限, 处理函数, 选项]；权限 null = 不用登录，'' = 登录就行。选项 { sure: true } = 10 分钟内要确认过是本人
 export const routes = {
@@ -268,26 +256,26 @@ export const routes = {
     if (!same(String(b.code ?? ''), String(env.SETUP_CODE))) throw new Bad('安装码不对', 403, { field: 'code' });
     const name = userName(b.name), { code, raw } = await makeVault(env), pass = await newPass(await openVault(env, raw), name, b.pass);
     try {
-      const r = await d.batch([d.guard('NOT EXISTS(SELECT 1 FROM users)'), d.q("INSERT INTO meta(k,v) VALUES('vault',?)", raw), d.q("INSERT INTO users(name,norm,pass,salt,iter,role,root) VALUES(?,?,?,?,?,'admin',1)", name, norm(name), ...pass), audit(d, { ...by, name }, '建立第一个管理员')]);
+      const r = await d.batch([d.guard('NOT EXISTS(SELECT 1 FROM users)'), d.q("INSERT INTO meta(k,v) VALUES('vault',?)", raw), d.q("INSERT INTO users(name,norm,pass,salt,iter,role) VALUES(?,?,?,?,?,'admin')", name, norm(name), ...pass), audit(d, { ...by, name }, '建立第一个管理员')]);
       const id = r[2].meta.last_row_id; await begin(c, { id, role: 'admin' }); await d.batch(await remember(c, id));
     } catch (e) { if (isErr(e, 'guard_ok') || isErr(e, 'UNIQUE')) throw new Bad('已经有管理员了，请直接登录', 409); throw e; }
     return { recovery: code };
   }],
-  // 恢复码的两种用法：主密钥不对时重新接上；主密钥没问题时，给忘了密码或丢了手机的 root 重设。一个 root 都没有了，就让这个管理员当
+  // 恢复码的两种用法：主密钥不对时重新接上；主密钥没问题时，给忘了密码或丢了手机的管理员重设
   'POST /api/recover': [null, async c => {
     const { env, d, b, by, raw, keys, req } = c;
     if (!keys) {
       const now = await rewrap(env, raw, b.recovery); await d.batch([d.q("UPDATE meta SET v=? WHERE k='vault' AND v=?", now, raw), d.q("DELETE FROM meta WHERE k='recovery_ok'"), audit(d, by, '用恢复码换主密钥'), alarm(d, 'rewrap', 0)]); return {};
     }
     await withCode(JSON.parse(raw), b.recovery);
-    const u = await d.one("SELECT id, name FROM users WHERE norm=? AND role='admin' AND off=0 AND (root=1 OR NOT EXISTS(SELECT 1 FROM users WHERE root=1 AND role='admin' AND off=0))", norm(b.name).slice(0, 60)); if (!u) throw new Bad('没有这个 root 账户，或者已经停用。别的管理员忘了密码，请 root 重设', 404, { field: 'name' });
-    await d.batch([d.q('UPDATE users SET pass=?, salt=?, iter=?, otp=NULL, otp_new=NULL, must=0, root=1 WHERE id=?', ...await newPass(keys, u.name, b.pass), u.id), ...kick(d, u.id), ...await remember(c, u.id, cookieOf(req, DEVICE)), ...await calm(d, u.id), d.q("DELETE FROM meta WHERE k='recovery_ok'"), d.q('DELETE FROM blocks'), d.q("DELETE FROM meta WHERE k='root_ask'"), alarm(d, 'recover', u.id, u.name), audit(d, { ...by, name: u.name }, '用恢复码重设密码')]); return {};
+    const u = await d.one("SELECT id, name FROM users WHERE norm=? AND role='admin' AND off=0", norm(b.name).slice(0, 60)); if (!u) throw new Bad('没有这个管理员账号，或者已经停用', 404, { field: 'name' });
+    await d.batch([d.q('UPDATE users SET pass=?, salt=?, iter=?, otp=NULL, otp_new=NULL, must=0 WHERE id=?', ...await newPass(keys, u.name, b.pass), u.id), ...kick(d, u.id), ...await remember(c, u.id, cookieOf(req, DEVICE)), ...await calm(d, u.id), d.q("DELETE FROM meta WHERE k='recovery_ok'"), d.q('DELETE FROM blocks'), alarm(d, 'recover', u.id, u.name), audit(d, { ...by, name: u.name }, '用恢复码重设密码')]); return {};
   }],
-  'POST /api/recovery/new': ['root', async c => {
+  'POST /api/recovery/new': ['admin', async c => {
     const { env, d, raw } = c, v = await recode(env, raw);
     await d.batch([d.guard("EXISTS(SELECT 1 FROM meta WHERE k='vault' AND v=?)", raw), d.q("UPDATE meta SET v=? WHERE k='vault'", v.raw), d.q("DELETE FROM meta WHERE k='recovery_ok'"), audit(d, c.by, '重新生成恢复码')]); return { recovery: v.code };
   }, { sure: true }],
-  'POST /api/recovery/ok': ['', async ({ d, by, me }) => { if (!has(me, 'root')) throw new Bad('您的账号没有这个权限', 403); await d.batch([d.q("INSERT INTO meta(k,v) VALUES('recovery_ok','1') ON CONFLICT(k) DO NOTHING"), audit(d, by, '确认抄好了恢复码')]); return {}; }],
+  'POST /api/recovery/ok': ['', async ({ d, by, me }) => { if (!has(me, 'admin')) throw new Bad('您的账号没有这个权限', 403); await d.batch([d.q("INSERT INTO meta(k,v) VALUES('recovery_ok','1') ON CONFLICT(k) DO NOTHING"), audit(d, by, '确认抄好了恢复码')]); return {}; }],
   // 员工和管理员同一个入口。密码没对以前，答的话都一样，看不出谁是管理员
   'POST /api/login': [null, async c => {
     await notBlocked(c);
@@ -340,7 +328,7 @@ export const routes = {
     await d.batch([d.q('DELETE FROM passkeys WHERE id=? AND user=?', k.id, me.id), audit(d, by, '删通行密钥', k.name)]); return {};
   }, { sure: true }],
   // 没换初始密码、没开动态码时，别的接口都不给，页面靠这个知道该做哪一步
-  'GET /api/me': ['', async ({ d, me }) => { const u = await d.one('SELECT prev_ts, prev_at FROM users WHERE id=?', me.id); return { id: me.id, name: me.name, role: me.role, root: me.root, otp: me.otp, must: me.must, last: u.prev_ts ? { ts: u.prev_ts, at: u.prev_at } : null }; }],
+  'GET /api/me': ['', async ({ d, me }) => { const u = await d.one('SELECT prev_ts, prev_at FROM users WHERE id=?', me.id); return { id: me.id, name: me.name, role: me.role, otp: me.otp, must: me.must, last: u.prev_ts ? { ts: u.prev_ts, at: u.prev_at } : null }; }],
   'POST /api/avatar': ['stock', async ({ d, b, me }) => { await d.run('UPDATE users SET avatar=? WHERE id=?', avatarOf(b.avatar), me.id); return {}; }],
   // 做要紧的事以前确认是本人，10 分钟内有效。刚登录的不用再确认
   'POST /api/confirm': ['', async c => { await checkMine(c, c.b.pass, 'pass', myOtp(c.b)); await c.d.run('UPDATE sessions SET sure=? WHERE hash=?', Date.now(), await sha(tokenOf(c.req))); return {}; }],
@@ -365,9 +353,9 @@ export const routes = {
     await d.batch([d.q('UPDATE users SET otp=otp_new,otp_new=NULL,otp_step=? WHERE id=?', step, me.id), d.q('DELETE FROM sessions WHERE user=? AND hash<>?', me.id, await sha(tokenOf(req))), askOtp(d, me.id), audit(d, c.by, '开启动态码')]); return {};
   }],
   'POST /api/otp/off': ['', async c => { if (c.me.role === 'admin') throw new Bad('管理员不能关掉动态码。换手机请点“换手机”', 409); await checkMine(c, c.b.pass, 'pass', myOtp(c.b)); await c.d.batch([c.d.q('UPDATE users SET otp=NULL,otp_new=NULL WHERE id=?', c.me.id), askOtp(c.d, c.me.id), audit(c.d, c.by, '关闭动态码')]); return {}; }],
-  'GET /api/users': ['admin', async ({ d }) => ({ users: (await d.all('SELECT id,name,role,root,off,otp IS NOT NULL otp,avatar FROM users ORDER BY id')).map(u => ({ ...u, root: has(u, 'root'), off: !!u.off, otp: !!u.otp })) })],
+  'GET /api/users': ['admin', async ({ d }) => ({ users: (await d.all('SELECT id,name,role,off,otp IS NOT NULL otp,avatar FROM users ORDER BY id')).map(u => ({ ...u, off: !!u.off, otp: !!u.otp })) })],
   'POST /api/user': ['admin', async c => {
-    const { keys, d, b, me } = c, role = String(b.role), root = has(me, 'root'); if (!Object.hasOwn(CAPS, role)) throw new Bad('请选择权限', 400, { field: 'role' }); if (role === 'admin' && !root) throw new Bad('管理员只能由 root 来加', 403, { field: 'role' });
+    const { keys, d, b, me } = c, role = String(b.role); if (!Object.hasOwn(CAPS, role)) throw new Bad('请选择权限', 400, { field: 'role' });
     if (b.id == null) {
       const name = userName(b.name), h = await newPass(keys, name, b.pass);
       try { await d.batch([d.q('INSERT INTO users(name,norm,pass,salt,iter,role,must) VALUES(?,?,?,?,?,?,1)', name, norm(name), ...h, role), audit(d, c.by, '新增账号', `${name}，${role}`)]); }
@@ -377,16 +365,15 @@ export const routes = {
     const id = intId(b.id), u = await d.one('SELECT * FROM users WHERE id=?', id), off = b.off ? 1 : 0; if (!u) throw new Bad('找不到这个账号', 404);
     if (id === me.id && (role !== 'admin' || off)) throw new Bad('不能停用自己，也不能取消自己的管理员权限');
     if (id === me.id && (b.pass || b.otpReset)) throw new Bad('自己的密码和动态码请到“我的账号”里改');
-    if (u.role === 'admin' && !root) throw new Bad('管理员的账号只能由 root 来改', 403); if (u.root && id !== me.id) throw new Bad('另一位 root 的账号不能直接改。要去掉 root，请在“账号管理”下面发起', 403);
     const h = b.pass ? await newPass(keys, u.name, b.pass) : [], what = [role !== u.role && `权限 ${u.role} 改成 ${role}`, off !== u.off && (off ? '停用' : '启用'), b.pass && '重设密码', b.otpReset && '清除动态码'].filter(Boolean);
     if (!what.length) return {};
-    try { await d.batch([d.guard('EXISTS(SELECT 1 FROM users WHERE id=? AND role=? AND off=? AND root=?)', id, u.role, u.off, u.root), ...(u.role === 'admin' || role === 'admin' ? [d.guard('EXISTS(SELECT 1 FROM users WHERE id=? AND root=1)', me.id)] : []), ...(role !== u.role || off !== u.off ? [dropAsks(d, id), d.q("UPDATE asks SET state='off' WHERE route='POST /api/user' AND state IN ('wait','ok') AND args->>'$.b.id'=?", id)] : []), d.q(`UPDATE users SET role=?,off=?${b.pass ? ',pass=?,salt=?,iter=?,must=1' : ''}${b.otpReset ? ',otp=NULL,otp_new=NULL' : ''} WHERE id=?`, role, off, ...h, id), ...(id === me.id ? [] : b.pass || b.otpReset || off ? [...kick(d, id), ...(b.pass ? await calm(d, id) : [])] : [d.q('DELETE FROM sessions WHERE user=?', id), askOtp(d, id)]), d.guard("EXISTS(SELECT 1 FROM users WHERE root=1 AND role='admin' AND off=0)"), audit(d, c.by, '修改账号', `${u.name}：${what.join('，')}`)]); }
-    catch (e) { if (isErr(e, 'guard_ok')) throw new Bad('这个账号刚被别人改过，请刷新页面再改', 409); throw e; }
+    try { await d.batch([d.q(`UPDATE users SET role=?,off=?${b.pass ? ',pass=?,salt=?,iter=?,must=1' : ''}${b.otpReset ? ',otp=NULL,otp_new=NULL' : ''} WHERE id=?`, role, off, ...h, id), ...(id === me.id ? [] : b.pass || b.otpReset || off ? [...kick(d, id), ...(b.pass ? await calm(d, id) : [])] : [d.q('DELETE FROM sessions WHERE user=?', id), askOtp(d, id)]), d.guard("EXISTS(SELECT 1 FROM users WHERE role='admin' AND off=0)"), audit(d, c.by, '修改账号', `${u.name}：${what.join('，')}`)]); }
+    catch (e) { if (isErr(e, 'guard_ok')) throw new Bad('至少要留一个在用的管理员', 409); throw e; }
     return {};
-  }, { sure: true, ask: askUser }],
+  }, { sure: true }],
   // 登录规矩：只能从给的几个里选。改短以后，已经登录的也按新的算
   'GET /api/rules': ['admin', async ({ d }) => ({ rules: await rulesOf(d), choices: CHOICES })],
-  'POST /api/rules': ['root', async ({ d, b, by }) => {
+  'POST /api/rules': ['admin', async ({ d, b, by }) => {
     const old = await rulesOf(d), now = {}, say = [], WHO = { staff: '员工', admin: '管理员' }, WHAT = { stay: '登录保持', idle: '没动退出', otp: '动态码' };
     for (const w of Object.keys(CHOICES)) { now[w] = {}; for (const k of Object.keys(CHOICES[w])) { const v = b[w]?.[k]; if (!CHOICES[w][k].includes(v)) throw new Bad('请从给的选项里选'); now[w][k] = v; if (v !== old[w][k]) say.push(`${WHO[w]}${WHAT[k]}从 ${old[w][k]} 小时改成 ${v} 小时`); } }
     // 改之前、改之后各清一次到时间的，免得以后改长了又活过来
@@ -413,12 +400,11 @@ const ALERT = {
   rewrap: () => ['danger', '有人用恢复码换了主密钥', '不是您安排的话，请马上查一下 Cloudflare 账号。'],
   key: (n, name) => ['warning', `${n}的账号加了一把通行密钥`, `名字是“${name}”，用它登录不用填密码。如果不是本人加的，请马上到“我的账号”里删掉它，再改密码。`],
   company: (n, by) => ['warning', '公司资料被改过', `${by}改的。请核对合同上印的开户行和账号。`],
-  root: (n, note) => ['danger', 'root 账户有变动', `${note}。不是您知道的事，请马上查“安全记录”。`],
   rules: (n, by) => ['warning', '登录规矩被改过', `${by}改的。请到“安全管理”里看一下对不对。`],
 };
 export async function notices(d, me) {
-  const admin = has(me, 'admin'), rows = await d.all(`SELECT * FROM alerts WHERE ts>?1 AND (kind LIKE 'key:%' OR kind LIKE 'new:%' OR kind LIKE 'root:%' OR kind IN (SELECT value FROM json_each(?2))) AND (user=?3 AND (kind LIKE 'key:%' OR kind LIKE 'new:%' OR kind='code') OR ?4 AND kind NOT LIKE 'new:%') ORDER BY kind LIKE 'new:%', ts DESC LIMIT 30`, Date.now() - 7 * DAY, JSON.stringify(Object.keys(ALERT)), me.id, +admin); // 新设备的提醒只给本人看
+  const admin = has(me, 'admin'), rows = await d.all(`SELECT * FROM alerts WHERE ts>?1 AND (kind LIKE 'key:%' OR kind LIKE 'new:%' OR kind IN (SELECT value FROM json_each(?2))) AND (user=?3 AND (kind LIKE 'key:%' OR kind LIKE 'new:%' OR kind='code') OR ?4 AND kind NOT LIKE 'new:%') ORDER BY kind LIKE 'new:%', ts DESC LIMIT 30`, Date.now() - 7 * DAY, JSON.stringify(Object.keys(ALERT)), me.id, +admin); // 新设备的提醒只给本人看
   const out = rows.map(r => { const [level, title, text] = ALERT[r.kind.split(':')[0]](r.name, r.note, r.ts); return { id: `alert:${r.kind}:${r.user}:${r.day}`, level, title, text: `${r.day.slice(5).replace('-', ' 月 ')} 日。${text}`, hash: admin ? '#audit' : '#me' }; });
-  if (has(me, 'root') && !await d.one("SELECT 1 x FROM meta WHERE k='recovery_ok'")) out.unshift({ id: 'recovery', level: 'danger', title: '请换一个新的恢复码', text: '现在的恢复码没有确认抄好，或者已经用过了。请到“我的账号”里重新生成一个，抄下来收好。', hash: '#me' });
+  if (admin && !await d.one("SELECT 1 x FROM meta WHERE k='recovery_ok'")) out.unshift({ id: 'recovery', level: 'danger', title: '请换一个新的恢复码', text: '现在的恢复码没有确认抄好，或者已经用过了。请到“我的账号”里重新生成一个，抄下来收好。', hash: '#me' });
   return out;
 }
