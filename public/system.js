@@ -53,7 +53,7 @@ VIEW.backup = () => {
   return head('每天凌晨自动备份到云端。建议每月再下载一份，存到自己的电脑上。', '') + section(narrow(setList('备份', [
     setRow('自动备份', SYS.off ? '这个系统没有配云端的备份空间，请先自己下载。' : `每天凌晨 2 点（北京时间）做一份，留 15 天，每个月第一份留半年。${small(l ? last ? `最近一次：${stamp(last.at)}，${sizeOf(last.size)}` : '还没有做过，今天凌晨会做第一份' : '正在读取')}`, SYS.off ? '' : btn('现在备份一份', 'backup-now'), { state: SYS.off ? status('还没有接上', 'warning') : '' }),
     setRow('下载到自己的电脑', '里面有库存、客户、询价、订单和单据，整个文件是加密的。<strong>不包含图纸文件</strong>，图纸请自己另外留一份。恢复到新系统时要用恢复码。', btn('下载备份', 'backup')),
-    setRow('从备份恢复', full ? '只能恢复到空的库存里。现在已经有物料了，不能恢复。' : '选以前下载的备份文件，文件名以 .kucun 结尾。', full ? '' : btn('恢复', 'restore', { attrs: pickedBackup ? '' : 'disabled' }), { below: full ? '' : `<form class="pf-v6-c-form" novalidate>${filePick('json', '.kucun', pickedBackup?.name)}</form>` }),
+    setRow('从备份恢复', full ? '只能恢复到空的库存里。现在已经有物料了，不能恢复。' : '选以前下载的备份文件，再点“恢复”。', full ? '' : btn('恢复', 'restore', { attrs: pickedBackup ? '' : 'disabled' }), { below: full ? '' : dropBox('json', '.kucun', '文件名以 .kucun 结尾', pickedBackup?.name) }),
   ]))) + (SYS.off ? '' : section(table('云端的备份', [
     { t: '时间', c: x => stamp(x.at) }, { t: '大小', c: x => sizeOf(x.size) }, { t: '怎么来的', c: x => (x.by ? `${label('手动')} ${esc(x.by)}` : label('自动', 'blue')) }, { t: '留到', c: x => stamp(x.until).slice(0, 10) },
     { say: '操作', c: x => btn('下载', 'backup-get', { kind: 'link inline', data: { at: x.at } }) },

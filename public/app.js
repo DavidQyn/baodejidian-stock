@@ -528,8 +528,18 @@ function previewPaste(el) {
   if (!el.value.trim()) { h.firstElementChild.innerHTML = h.tip; return; }
   try { const r = toItems(el.value); h.firstElementChild.innerHTML = helperItem(`认出 ${r.length} 种物料，点“导入”就存进去。`, 'success'); } catch (e) { h.firstElementChild.innerHTML = helperItem(esc(e.message), 'error'); }
 }
-async function readFile(input) {
-  const f = input.files[0], kind = input.dataset.file, box = input.closest('.pf-v6-c-file-upload'); input.value = ''; if (!f) return;
+// 只收一个文件的拖放区，PatternFly 的 Multiple file upload。选好以后换成一行：文件名，换一个，清空
+function dropBox(kind, accept, info, name) {
+  const X = 'pf-v6-c-multiple-file-upload', pick = `<input type="file" hidden accept="${accept}" data-file="${kind}">`, clear = btn('清空', 'file-clear', { kind: 'link', data: { kind } });
+  if (name) return `<div class="pf-v6-l-flex pf-m-align-items-center" data-filebox><div class="pf-v6-l-flex__item pf-m-flex-1 picked"><strong>${esc(name)}</strong></div><div class="pf-v6-l-flex__item">${btn('换一个', 'file')} ${clear}</div>${pick}</div>`;
+  return `<div class="${X}" data-filebox data-drop-kind="${kind}"><div class="${X}__main"><div class="${X}__title"><div class="${X}__title-icon">${icon('upload')}</div><div class="${X}__title-text">把文件拖到这里<div class="${X}__title-text-separator">或者</div></div></div><div class="${X}__upload">${btn('选文件', 'file')}</div><div class="${X}__info">${info}</div></div>${pick}</div>`;
+}
+for (const ev of ['dragover', 'dragleave', 'drop']) document.addEventListener(ev, e => {
+  const box = e.target.closest?.('[data-drop-kind]'); if (!box) return; e.preventDefault(); box.classList.toggle('pf-m-drag-over', ev === 'dragover');
+  if (ev === 'drop') { const fs = e.dataTransfer.files; if (fs.length > 1) toast('info', '一次只收一个文件'); else if (fs[0]) readFile($('[data-file]', box), fs[0]).catch(x => toast('danger', x.message)); }
+});
+async function readFile(input, f = input.files[0]) {
+  const kind = input.dataset.file, box = input.closest('.pf-v6-c-file-upload'); input.value = ''; if (!f) return;
   if (f.size > (kind === 'csv' ? 3e6 : 3e7)) return toast('danger', '文件太大了');
   const buf = await f.arrayBuffer();
   if (kind === 'csv') {
@@ -786,7 +796,7 @@ const ACT = {
       saveBlob(new Blob(got), `库存备份-${D.today}.kucun`); toast('success', '备份已下载');
     } catch (e) { throw new Error(`备份没有下载完，没有存成文件。${e.message}`); } finally { if (b.isConnected) busy(b, false); }
   },
-  file: b => $('[data-file]', b.closest('.pf-v6-c-file-upload')).click(),
+  file: b => $('[data-file]', b.closest('.pf-v6-c-file-upload, [data-filebox]')).click(),
   'file-clear'(b) { if (b.dataset.kind === 'json') { pickedBackup = null; return draw(); } if (b.dataset.kind === 'sheet') return ACT['sheet-no'](); const box = b.closest('.pf-v6-c-file-upload'); $('[data-file-name]', box).value = ''; const t = $('[data-paste]', box); t.value = ''; previewPaste(t); t.focus(); },
   restore: () => restoreBox(false),
 };

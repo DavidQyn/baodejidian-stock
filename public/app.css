@@ -91,3 +91,5 @@ form:not(:has([name="place"][value="away"]:checked)) [data-away] { display: none
 .joint.joint, .engineered.engineered { display: block; width: auto; max-width: 100%; }
 .joint { height: 40px; content: url(/joint-row-light.svg); } .pf-v6-theme-dark .joint { content: url(/joint-row-dark.svg); }
 .engineered.engineered { height: 64px; content: url(/engineered-light.svg); } .pf-v6-theme-dark .engineered.engineered { content: url(/engineered-dark.svg); }
+/* 选好的文件名，太长就换行 */
+.picked { min-width: 0; overflow-wrap: anywhere; }
