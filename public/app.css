@@ -40,6 +40,9 @@ main[tabindex="-1"]:focus { outline: none; }
 .foot-list li { margin-block-start: var(--pf-t--global--spacer--xs); }
 .foot a { color: inherit; } .foot a:hover { color: var(--pf-t--global--text--color--link--hover); }
 @media print { .foot { display: none; } }
+/* 关于：背景图和登录页同一张，位置照官网 */
+.about .pf-v6-c-about-modal-box { flex: 1; min-height: 0; --pf-v6-c-about-modal-box--BackgroundImage: url(/login-bg.svg); --pf-v6-c-about-modal-box--BackgroundPosition: calc(100% + 40px) calc(100% + 24px); }
+@media (max-width: 61.99rem) { .about .pf-v6-c-about-modal-box { --pf-v6-c-about-modal-box--BackgroundSize: 260px; } }
 /* 主题菜单每组的小标题 */
 .theme-title { margin-block-end: var(--pf-t--global--spacer--sm); font-weight: var(--pf-t--global--font--weight--body--bold); }
 /* 玻璃：PatternFly 把各块变成半透明，后面要有颜色才看得出来 */
@@ -70,3 +73,5 @@ main[tabindex="-1"]:focus { outline: none; }
 .chart-text { fill: var(--pf-t--global--text--color--subtle); font-size: var(--pf-t--global--font--size--body--sm); font-variant-numeric: tabular-nums; }
 .chart-on { fill: var(--pf-t--global--background--color--action--plain--hover); }
 .chart-tip { position: absolute; pointer-events: none; white-space: nowrap; z-index: var(--pf-t--global--z-index--xs); }
+/* 加通行密钥：选“别的手机”才显示扫码要注意什么 */
+form:not(:has([name="place"][value="away"]:checked)) [data-away] { display: none; }

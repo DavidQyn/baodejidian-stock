@@ -143,7 +143,7 @@ function field(name, title, o = {}) {
 }
 function radios(name, title, options, value) {
   const id = newId();
-  return `<div class="pf-v6-c-form__group" role="radiogroup" aria-labelledby="${id}"><div class="pf-v6-c-form__group-label pf-m-no-padding-top" id="${id}"><span class="pf-v6-c-form__label"><span class="pf-v6-c-form__label-text">${esc(title)}</span>&nbsp;<span class="pf-v6-c-form__label-required" aria-hidden="true">*</span></span></div><div class="pf-v6-c-form__group-control pf-m-inline">${options.map((k, i) => `<div class="pf-v6-c-radio"><input class="pf-v6-c-radio__input" type="radio" name="${name}" id="${id}-${i}" value="${esc(k)}" ${k === value ? 'checked' : ''}><label class="pf-v6-c-radio__label" for="${id}-${i}">${esc(k)}</label></div>`).join('')}</div></div>`;
+  return `<div class="pf-v6-c-form__group" role="radiogroup" aria-labelledby="${id}"><div class="pf-v6-c-form__group-label pf-m-no-padding-top" id="${id}"><span class="pf-v6-c-form__label"><span class="pf-v6-c-form__label-text">${esc(title)}</span>&nbsp;<span class="pf-v6-c-form__label-required" aria-hidden="true">*</span></span></div><div class="pf-v6-c-form__group-control pf-m-inline">${options.map(o => [].concat(o)).map(([k, t = k], i) => `<div class="pf-v6-c-radio"><input class="pf-v6-c-radio__input" type="radio" name="${name}" id="${id}-${i}" value="${esc(k)}" ${k === value ? 'checked' : ''}><label class="pf-v6-c-radio__label" for="${id}-${i}">${esc(t)}</label></div>`).join('')}</div></div>`;
 }
 // 表格里的输入框，出错提示显示在格子里
 const cellInput = (attrs, value, title) => `<div><span class="pf-v6-c-form-control"><input ${attrs} aria-label="${esc(title)}" value="${esc(value)}" autocomplete="off"></span></div>`;
