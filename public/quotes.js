@@ -241,7 +241,8 @@ ORDER_TAB.holds = o => {
     { t: '材料', c: r => link(r.name, 'item', { id: r.item }) + small(esc(sub(r))) }, { t: '预留', td: 'pf-m-nowrap', c: r => amount(r.qty, r.unit) }, { t: '已领', td: 'pf-m-nowrap', c: r => amount(r.used, r.unit) }, { t: '还没领', td: 'pf-m-nowrap', c: r => amount(holdLeft(r), r.unit) }, { t: '现有库存', c: r => amount(r.have, r.unit) + (r.others ? small(`别的订单留了 ${fmt(r.others)}`) : '') }, { t: '够不够', c: state },
   ], h && h.rows, { grid: 'lg', none: empty('还没有预留材料', '预留后，别人出库时会看到这些料已经有主，领料也能一次领齐。', '', { size: 'pf-m-sm' }) }));
 };
-const holdDone = async (L, text, id) => { DONE(L, text); QT.holds = null; ORD.at = 0; await load(); loadOrder(id); };
+// 先读到新的再关弹窗，免得马上又点时用的是旧数
+const holdDone = async (L, text, id) => { await Promise.all([loadHolds(id), load()]).catch(() => {}); DONE(L, text); ORD.at = 0; loadOrder(id); };
 function holdEdit() {
   const o = ORD.one, rows = QT.holds.rows, was = rows.map(r => ({ item: r.item, qty: r.qty })), W = [...rows.map(r => ({ item: r.item, qty: String(r.qty), used: r.used })), ...(rows.length ? [] : [{ item: '', qty: '' }])];
   const opts = [['', '请选择'], ...active().map(i => [i.id, [i.name, i.spec, i.code].filter(Boolean).join(' · ')])]; for (const r of rows) if (!opts.some(x => x[0] === r.item)) opts.push([r.item, r.name]);

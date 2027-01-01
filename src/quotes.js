@@ -131,7 +131,7 @@ function readHolds(v) {
   const rows = some(v ?? [], 30, '预留的材料').map((h, i) => at(`第 ${i + 1} 种材料`, 'holds', () => [intId(h?.item, '物料'), milli(h?.qty, '预留数量')]));
   if (new Set(rows.map(r => r[0])).size !== rows.length) throw new Bad('同一种物料写了两次，请合成一行', 400, { field: 'holds' }); return rows;
 }
-const holdRows = (d, ord) => d.all(`SELECT h.item, i.code, i.name, i.spec, i.unit, i.off, h.qty, h.used, i.qty have, ${HELD('h.item')} held FROM holds h JOIN items i ON i.id=h.item WHERE h.ord=? ORDER BY h.id`, ord);
+const holdRows = (d, ord) => d.all(`SELECT r.item, i.code, i.name, i.spec, i.unit, i.off, r.qty, r.used, i.qty have, ${HELD('i.id')} held FROM holds r JOIN items i ON i.id=r.item WHERE r.ord=? ORDER BY r.id`, ord);
 const OPEN = "EXISTS(SELECT 1 FROM orders WHERE id=? AND status='open')";
 async function shut(d, ord) { const o = await d.one('SELECT status FROM orders WHERE id=?', ord); return !o ? new Bad('找不到这张订单', 404) : o.status !== 'open' ? new Bad('订单已经结束了，要改请先重新打开', 409) : null; }
 

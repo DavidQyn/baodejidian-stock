@@ -65,6 +65,7 @@ test('领料、冲销、结束订单，预留都跟着变', async () => {
 test('改预留：记进订单记录，防覆盖', async () => {
   const ord = (await order(await make(), { holds: [] })).o.id, set = (rows, was, c = staff) => c.post('/api/holds', { order: ord, rows, was });
   assert.equal((await set([{ item: pipe, qty: 5 }], [], viewer)).s, 403); assert.equal((await set([{ item: pipe, qty: 5 }, { item: sheet, qty: 2.5 }], [])).s, 200); assert.equal((await set([{ item: pipe, qty: 9 }], [], sales)).s, 409);
+  assert.deepEqual((await staff.ok('/api/holds?order=' + ord)).rows.map(h => h.others), [60, 0]); // 各算各的，不能串
   const o = await staff.ok('/api/order?id=' + ord); assert.equal(o.logs[0].act, '改预留'); assert.match(o.logs[0].note, /示例板 预留 2.5 张/);
   await staff.ok('/api/hold/take', { key: key(), order: ord, lines: [{ item: pipe, qty: 1 }] }); const was = [{ item: pipe, qty: 5 }, { item: sheet, qty: 2.5 }]; assert.equal((await set([{ item: sheet, qty: 1 }], was)).s, 409);
   const two = await Promise.all([staff, sales].map((c, i) => set([{ item: pipe, qty: 6 + i }], was, c))); assert.deepEqual(two.map(r => r.s).sort(), [200, 409], JSON.stringify(two)); assert.equal((await staff.ok('/api/holds?order=' + ord)).rows.length, 1);
