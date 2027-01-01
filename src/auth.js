@@ -10,7 +10,7 @@ const hex = b => Array.from(new Uint8Array(b), x => x.toString(16).padStart(2, '
 export const ready = env => goodPepper(env.PEPPER);
 const setupReady = env => String(env.SETUP_CODE || '').length >= 12; // 只有建第一个管理员时要，建好后可以删掉
 
-const sha = async s => hex(await crypto.subtle.digest('SHA-256', enc.encode(s)));
+export const sha = async s => hex(await crypto.subtle.digest('SHA-256', enc.encode(s)));
 function same(a, b) { // 比较时间不随内容变
   a = enc.encode(a); b = enc.encode(b); let d = a.length ^ b.length;
   for (let i = 0; i < a.length; i++) d |= a[i] ^ b[i % (b.length || 1)];
@@ -174,6 +174,11 @@ async function enter(c, u, who, dev, mark, how = '') {
   await d.batch(st);
 }
 const deviceOf = async (d, mark, id) => (mark ? d.one('SELECT exp FROM devices WHERE hash=? AND user=? AND exp>?', await sha(mark), id, Date.now()) : null);
+
+// 给别的登录方式用（桌面版）：来源没被封，就照平常一样登录、记录
+export async function enterAs(c, u, how) { await notBlocked(c); const mark = cookieOf(c.req, DEVICE); await enter(c, u, { ...c.by, name: u.name }, await deviceOf(c.d, mark, u.id), mark, how); }
+export { SURE };
+export const sessionOf = req => sha(tokenOf(req) || '');
 
 /* ---------- 通行密钥 ---------- */
 const MAX_KEYS = 10, handle = async (keys, id) => b64u(await mac(keys.pk, 'user|' + id)); // 交给认证器存的账号代号，看不出是谁
