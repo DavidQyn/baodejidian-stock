@@ -54,19 +54,27 @@ const setCookie = (v, age) => `${COOKIE}=${v}; Path=/; HttpOnly; Secure; SameSit
 const cookieOf = (req, name) => (new RegExp(`(?:^|;\\s*)${name}=([\\w-]{43})(?:;|$)`).exec(req.headers.get('Cookie') || '') || [])[1], tokenOf = req => cookieOf(req, COOKIE);
 // 登录成功过的设备留一个记号。有记号的只按自己的次数算，别人乱试您的用户名，锁不住您常用的设备
 const DEVICE = '__Host-kucun-dev', DEVICE_AGE = 90 * 24 * HOUR;
-// 多久没动就要重新登录
-const IDLE = { admin: HOUR / 2, sales: 8 * HOUR }, SURE = 10 * 60e3;
+// 登录规矩：管理员在“安全管理”里改，存在 meta 里，单位是小时。stay 登录最长多久，idle 多久没动要重新登录，otp 同一台设备多久问一次动态码（0 是每次都问）
+const SURE = 10 * 60e3, RULES = { staff: { stay: 336, idle: 0, otp: 24 }, admin: { stay: 12, idle: .5, otp: 24 } }; // idle 0：业务 8 小时，别的员工不限
+const CHOICES = { staff: { stay: [12, 24, 72, 168, 336, 720], idle: [0, 1, 4, 8, 24], otp: [0, 8, 24, 72, 168] }, admin: { stay: [4, 8, 12, 24], idle: [.5, 1, 2, 4, 8], otp: [0, 8, 12, 24] } };
+// 读不到、读坏了、不在选项里的，都按默认的算
+const rule = (who, k) => `COALESCE((SELECT x FROM (SELECT CASE WHEN json_valid(v) THEN v->>'$.${who}.${k}' END x FROM meta WHERE k='login_rules') WHERE x IN (${CHOICES[who][k].join()})),${RULES[who][k]})*3600000`;
+const rulesOf = async d => {
+  let x = null; try { x = JSON.parse((await d.one("SELECT v FROM meta WHERE k='login_rules'")).v); } catch { /* 没设过 */ }
+  return Object.fromEntries(Object.entries(CHOICES).map(([w, ks]) => [w, Object.fromEntries(Object.entries(ks).map(([k, list]) => [k, list.includes(x?.[w]?.[k]) ? x[w][k] : RULES[w][k]]))]));
+};
+const kindOf = role => (role === 'admin' ? 'admin' : 'staff');
 // sure：上次确认过是本人的时间。从别的登录换来的要照抄，不能算刚确认过
 async function begin(c, user, sure = Date.now()) {
-  const a = address(c.ip), token = b64u(rand(32)), age = user.role === 'admin' ? 12 * HOUR : 14 * 24 * HOUR;
+  const a = address(c.ip), token = b64u(rand(32)), age = (await rulesOf(c.d))[kindOf(user.role)].stay * HOUR;
   await c.d.batch([
     c.d.q('DELETE FROM sessions WHERE exp<?', Date.now()),
     c.d.q('INSERT INTO sessions(hash,user,exp,sure,seen,made,ip4,ip6,place,agent) VALUES(?,?,?,?,?,?,?,?,?,?)', await sha(token), user.id, Date.now() + age, sure, Date.now(), Date.now(), a.ip4, a.ip6, c.by.place || '', c.by.agent || ''),
   ]);
   c.headers.append('Set-Cookie', setCookie(token, age / 1000));
 }
-// 多久没用就算退出了，各种账号不一样
-export const alive = now => `s.seen>CASE u.role ${Object.entries(IDLE).map(([k, v]) => `WHEN '${k}' THEN ${now - v}`).join(' ')} ELSE 0 END`;
+// 还算登录着：没超过最长时间，也不是太久没动。每次都按现在的规矩算，所以改短以后，已经登录的也跟着变
+export const alive = now => `CASE WHEN u.role='admin' THEN s.made>${now}-${rule('admin', 'stay')} AND s.seen>${now}-${rule('admin', 'idle')} ELSE s.made>${now}-${rule('staff', 'stay')} AND s.seen>${now}-COALESCE(NULLIF(${rule('staff', 'idle')},0),CASE u.role WHEN 'sales' THEN ${8 * HOUR} ELSE ${now} END) END`;
 // 这次连接用的是哪种地址
 const ipOf = req => req.headers.get('CF-Connecting-IP') || '本机', address = ip => { const v4 = /^(?:::ffff:)?(\d+\.\d+\.\d+\.\d+)$/i.exec(ip); return { ip4: v4 ? v4[1] : '', ip6: !v4 && ip.includes(':') ? ip.toLowerCase() : '' }; };
 export { address };
@@ -145,7 +153,9 @@ export const schema = [['auth-1', [
   // 在线设备：两种地址、国家、浏览器报的名字；blocks 是暂时不让登录的网络
   ...['ip4', 'ip6', 'place', 'agent'].map(k => `ALTER TABLE sessions ADD COLUMN ${k} TEXT NOT NULL DEFAULT ''`), 'ALTER TABLE sessions ADD COLUMN made INTEGER NOT NULL DEFAULT 0',
   `CREATE TABLE blocks(net TEXT PRIMARY KEY, until INTEGER NOT NULL, by TEXT NOT NULL, made INTEGER NOT NULL) WITHOUT ROWID`,
-]], ['auth-8', [`ALTER TABLE audit ADD COLUMN agent TEXT NOT NULL DEFAULT ''`]], ['auth-9', ['say4', 'say6'].map(k => `ALTER TABLE sessions ADD COLUMN ${k} TEXT NOT NULL DEFAULT ''`)], ['auth-10', [`UPDATE users SET avatar='' WHERE avatar LIKE 'data:%' AND avatar NOT LIKE 'data:image/jpeg;%'`]]];
+]], ['auth-8', [`ALTER TABLE audit ADD COLUMN agent TEXT NOT NULL DEFAULT ''`]], ['auth-9', ['say4', 'say6'].map(k => `ALTER TABLE sessions ADD COLUMN ${k} TEXT NOT NULL DEFAULT ''`)], ['auth-10', [`UPDATE users SET avatar='' WHERE avatar LIKE 'data:%' AND avatar NOT LIKE 'data:image/jpeg;%'`]], ['auth-11', [
+  'ALTER TABLE devices ADD COLUMN otp INTEGER NOT NULL DEFAULT 0', `ALTER TABLE devices ADD COLUMN tag TEXT NOT NULL DEFAULT ''`, // 这台设备上次填对动态码的时间；tag 是第一次的记号，换了记号也不变，输错的次数按它算
+]]];
 
 // 头像只收四种：空的（自动）、g:图案的种子、t:颜色:一两个字、缩小过的小图。小图只收 JPEG，宽高从文件里读，不信页面说的
 const AV_MAX = 512, AV_COLOR = ['gray', 'red', 'orangered', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple'];
@@ -171,20 +181,22 @@ const kick = (d, id) => [d.q('DELETE FROM passkeys WHERE user=?', id), d.q('DELE
 // 换了密码，“有人知道密码”的提醒就过去了
 // 动态码的次数也从头算
 const calm = async (d, id) => [d.q("DELETE FROM alerts WHERE kind IN ('code') AND user=?", id), d.q('DELETE FROM tries WHERE k IN (?,?)', await sha('o|' + id), await sha('od|' + id))];
-// 给这台设备留记号
-async function remember(c, id, mark) {
-  const now = Date.now(), t = mark || b64u(rand(32)); c.headers.append('Set-Cookie', `${DEVICE}=${t}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${DEVICE_AGE / 1000}`);
-  return [c.d.q('DELETE FROM devices WHERE exp<?', now), c.d.q('INSERT INTO devices(hash,user,exp) VALUES(?,?,?) ON CONFLICT(hash,user) DO UPDATE SET exp=excluded.exp', await sha(t), id, now + DEVICE_AGE)];
+// 给这台设备留记号。填对动态码时换一个新的，以前被抄走的就作废；同一个浏览器里别的账号跟着换
+async function remember(c, id, mark, otp = 0) {
+  const now = Date.now(), t = mark && !otp ? mark : b64u(rand(32)); c.headers.append('Set-Cookie', `${DEVICE}=${t}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${DEVICE_AGE / 1000}`);
+  return [c.d.q('DELETE FROM devices WHERE exp<?', now), ...(mark && t !== mark ? [c.d.q("UPDATE devices SET hash=?, tag=CASE WHEN tag='' THEN hash ELSE tag END WHERE hash=?", await sha(t), await sha(mark))] : []), c.d.q('INSERT INTO devices(hash,user,exp,otp) VALUES(?,?,?,?) ON CONFLICT(hash,user) DO UPDATE SET exp=excluded.exp, otp=CASE WHEN excluded.otp>0 THEN excluded.otp ELSE otp END', await sha(t), id, now + DEVICE_AGE, otp)];
 }
+// 让这个人的所有设备下次登录都要填动态码。凡是让人退出的地方都要带上它（本人退出和清理过期的除外）
+export const askOtp = (d, id) => d.q('UPDATE devices SET otp=0 WHERE user=?', id);
 // 都核对过了，正式登录。dev 是这台设备以前的记号，没有就是新设备
-async function enter(c, u, who, dev, mark, how = '', sure) {
+async function enter(c, u, who, dev, mark, how = '', sure, otp = 0) {
   const { d, by, ip } = c, now = Date.now(), at = [by.place, ip].filter(Boolean).join(' '); await begin(c, u, sure);
   const st = [d.q('UPDATE users SET prev_ts=last_ts, prev_at=last_at, last_ts=?, last_at=? WHERE id=?', now, at, u.id), audit(d, who, '登录', [how, dev ? '' : '新设备'].filter(Boolean).join('，'))];
-  if (!dev || dev.exp < now + DEVICE_AGE / 2) st.push(...await remember(c, u.id, mark), d.q('DELETE FROM alerts WHERE ts<?', now - 30 * DAY));
+  if (!dev || otp || dev.exp < now + DEVICE_AGE / 2) st.push(...await remember(c, u.id, mark, otp), d.q('DELETE FROM alerts WHERE ts<?', now - 30 * DAY));
   if (!dev && u.last_ts) st.push(alarm(d, 'new:' + now, u.id, u.name, [countryName(by.place), deviceName(by.agent)].filter(Boolean).join('，'))); // 告诉本人。新账号第一次登录不用
   await d.batch(st);
 }
-const deviceOf = async (d, mark, id) => (mark ? d.one('SELECT exp FROM devices WHERE hash=? AND user=? AND exp>?', await sha(mark), id, Date.now()) : null);
+const deviceOf = async (d, mark, id) => (mark ? d.one("SELECT exp, otp, COALESCE(NULLIF(tag,''),hash) id FROM devices WHERE hash=? AND user=? AND exp>?", await sha(mark), id, Date.now()) : null);
 
 // 提醒里写的设备：只用下面这几个词。浏览器报的名字谁都能乱写，不能原样放进去
 function deviceName(ua) {
@@ -226,7 +238,7 @@ const acts = (...a) => `act IN (${a.map(x => `'${x}'`).join(',')})`;
 const ACTS = {
   login: acts('登录', '允许桌面版登录'), fail: "(act IN ('登录失败','登录没完成') OR act LIKE '%锁 15 分钟%')",
   key: acts('改密码', '开启动态码', '关闭动态码', '加通行密钥', '删通行密钥', '用恢复码重设密码', '用恢复码换主密钥', '重新生成恢复码', '确认抄好了恢复码'),
-  user: acts('建立第一个管理员', '新增账号', '修改账号', '踢下线', '按网络踢下线', '封网络', '解封网络', '删掉安全提醒'),
+  user: acts('建立第一个管理员', '新增账号', '修改账号', '踢下线', '按网络踢下线', '封网络', '解封网络', '删掉安全提醒', '改登录规矩'),
   data: "(act LIKE '%备份%' OR act LIKE '导入%' OR act LIKE '导出%' OR act IN ('撤回导入','下载图纸','读取全部客户联系方式'))",
 };
 const DEVICES = { iPhone: "agent LIKE '%iPhone%'", iPad: "agent LIKE '%iPad%'", Android: "agent LIKE '%Android%'", Windows: "agent LIKE '%Windows%'", Mac: "agent LIKE '%Macintosh%'", app: "agent LIKE '%BaodejidianWrapper/%'", none: "agent=''" };
@@ -270,21 +282,23 @@ export const routes = {
     const { env, keys, d, b, by, req, ip } = c, n = norm(b.name).slice(0, 60), key = passKey(b.pass), net = network(ip), mark = cookieOf(req, DEVICE), who = { ...by, name: text(b.name, '用户名', 60) };
     const u = await d.one('SELECT * FROM users WHERE norm=? AND off=0', n), dev = await deviceOf(d, mark, u?.id ?? 0); // 没有这个人也照样查一次，快慢一样
     // 用过的设备自己算；没用过的，按来源加用户名、来源、用户名、全站四样一起限
-    const a = dev ? [[`d|${mark}|${u.id}`, 10]] : [[`p|${net}|${n}`, 8], [`i|${net}`, 30], [`u|${n}`, 30], ['all', 60]], times = await limit(d, a, who), undo = a.slice(1).map(x => x[0]);
+    const a = dev ? [[`d|${dev.id}|${u.id}`, 10]] : [[`p|${net}|${n}`, 8], [`i|${net}`, 30], [`u|${n}`, 30], ['all', 60]], times = await limit(d, a, who), undo = a.slice(1).map(x => x[0]);
     // 同一个来源乱试时只记第一次，后面被锁再记一次，免得把真正的事挤掉
     const wrong = async why => { if (times[dev ? 0 : 1] === 1) await audit(d, who, '登录失败', why).run(); };
     const ok = same(await stored(keys, n, key), u ? u.pass : '0'.repeat(64));
     if (!u || !ok) { await wrong('用户名或密码不对'); throw new Bad('用户名或密码不对', 401); }
     // 动态码也分设备算。没用过的设备另外有一天的上限
-    const once = dev ? `o|${u.id}|${mark}` : 'o|' + u.id, daily = 'od|' + u.id;
-    if (u.otp) {
+    const once = dev ? `o|${u.id}|${dev.id}` : 'o|' + u.id, daily = 'od|' + u.id;
+    // 这台设备刚填过的，先不问。填过的时间比现在还晚不算数。这样登录的不算“刚确认过是本人”，做要紧的事还要再确认
+    const ago = Date.now() - (dev?.otp || 0), skip = !!u.otp && !b.otp && !!dev && ago >= 0 && ago < (await rulesOf(d))[kindOf(u.role)].otp * HOUR;
+    if (u.otp && !skip) {
       if (b.otp == null || b.otp === '') { const [k] = await limit(d, [['q|' + u.id, 1e9]]); if (k <= 10) await clear(d, [], a.map(x => x[0]));
         if (!dev && (await alarm(d, 'half', u.id, u.name).run()).meta.changes) await audit(d, who, '登录没完成', '密码正确，没有填动态码').run(); // 一天记一条
         throw new Bad('请填动态码', 401, { otp: true }); }
       const [m] = await limit(d, [[once, 10]], who); if (!dev) await limit(d, [[daily, 30]], who, DAY, '今天试动态码的次数太多了。请用以前登录过的设备，或者明天再试');
       if (!await useCode(env, d, u, b.otp)) { if (m === 1) await d.batch([audit(d, who, '登录失败', '密码正确，动态码不对'), ...(dev ? [] : [alarm(d, 'code', u.id, u.name)])]); throw new Bad('动态码不对，请等下一个再试', 401, { otp: true, field: 'otp' }); }
     }
-    await clear(d, [a[0][0], once], dev || !u.otp ? undo : [...undo, daily]); await enter(c, u, who, dev, mark); return {};
+    await clear(d, skip ? [a[0][0]] : [a[0][0], once], dev || !u.otp ? undo : [...undo, daily]); await enter(c, u, who, dev, mark, skip ? `${(await rulesOf(d))[kindOf(u.role)].otp} 小时内填过动态码，没再问` : '', skip ? 0 : undefined, u.otp && !skip ? Date.now() : 0); return {};
   }],
   // 通行密钥：先要一道考题，认证器签好名再交回来。它自己要指纹、人脸或 PIN，等于两步，所以不再问动态码
   'POST /api/passkey/start': [null, async ({ keys, url }) => ({ challenge: await challenge(keys.pk, 'get'), host: url.hostname })],
@@ -318,12 +332,14 @@ export const routes = {
   'POST /api/avatar': ['stock', async ({ d, b, me }) => { await d.run('UPDATE users SET avatar=? WHERE id=?', avatarOf(b.avatar), me.id); return {}; }],
   // 做要紧的事以前确认是本人，10 分钟内有效。刚登录的不用再确认
   'POST /api/confirm': ['', async c => { await checkMine(c, c.b.pass, 'pass', myOtp(c.b)); await c.d.run('UPDATE sessions SET sure=? WHERE hash=?', Date.now(), await sha(tokenOf(c.req))); return {}; }],
-  'POST /api/logout': ['', async ({ req, d, headers }) => { await d.run('DELETE FROM sessions WHERE hash=?', await sha(tokenOf(req))); headers.append('Set-Cookie', setCookie('', 0)); return {}; }],
+  // forget：忘掉这台设备，下次登录要填动态码
+  'POST /api/logout': ['', async ({ req, d, b, headers }) => { const mark = cookieOf(req, DEVICE); await d.batch([d.q('DELETE FROM sessions WHERE hash=?', await sha(tokenOf(req))), ...(b?.forget === true && mark ? [d.q('UPDATE devices SET otp=0 WHERE hash=?', await sha(mark))] : [])]); headers.append('Set-Cookie', setCookie('', 0)); return {}; }],
   // keep：留下哪几把通行密钥。没说要留的一起删，免得别人加的还能登录
   'POST /api/password': ['', async c => {
-    const { keys, d, b, me } = c; await checkMine(c, b.old, 'old'); const h = await newPass(keys, me.name, b.pass);
-    await d.batch([d.q('UPDATE users SET pass=?, salt=?, iter=?, must=0 WHERE id=?', ...h, me.id), d.q('DELETE FROM sessions WHERE user=?', me.id), d.q('DELETE FROM passkeys WHERE user=? AND id NOT IN (SELECT value FROM json_each(?))', me.id, JSON.stringify(Array.isArray(b.keep) ? b.keep.slice(0, 50).map(String) : [])), ...await calm(d, me.id), audit(d, c.by, '改密码')]);
-    await begin(c, me); return {};
+    const { keys, d, b, me } = c; if (me.otp && me.sure < Date.now() - SURE) throw new Bad('请先确认是您本人', 403, { need: 'sure' }); // 开了动态码的，只凭旧密码不能改
+    await checkMine(c, b.old, 'old'); const h = await newPass(keys, me.name, b.pass);
+    await d.batch([d.q('UPDATE users SET pass=?, salt=?, iter=?, must=0 WHERE id=?', ...h, me.id), d.q('DELETE FROM sessions WHERE user=?', me.id), d.q('DELETE FROM passkeys WHERE user=? AND id NOT IN (SELECT value FROM json_each(?))', me.id, JSON.stringify(Array.isArray(b.keep) ? b.keep.slice(0, 50).map(String) : [])), ...await calm(d, me.id), askOtp(d, me.id), audit(d, c.by, '改密码')]);
+    await begin(c, me, me.otp ? me.sure : undefined); return {};
   }],
   'POST /api/otp/new': ['', async c => {
     const { env, d, b, me } = c; await checkMine(c, b.pass, 'pass', myOtp(b)); const raw = rand(20), secret = base32(raw);
@@ -334,9 +350,9 @@ export const routes = {
     const { env, d, b, me, req } = c, code = codeOf(b.code); await limit(d, [['n|' + me.id, 10]]);
     const u = await d.one('SELECT otp_new FROM users WHERE id=?', me.id); if (!u.otp_new) throw new Bad('请重新开始设置动态码', 409);
     const step = await matchStep(await openOtp(env, me.id, u.otp_new), code); if (!step) throw new Bad('动态码不对，请看手机时间准不准', 400, { field: 'code' });
-    await d.batch([d.q('UPDATE users SET otp=otp_new,otp_new=NULL,otp_step=? WHERE id=?', step, me.id), d.q('DELETE FROM sessions WHERE user=? AND hash<>?', me.id, await sha(tokenOf(req))), audit(d, c.by, '开启动态码')]); return {};
+    await d.batch([d.q('UPDATE users SET otp=otp_new,otp_new=NULL,otp_step=? WHERE id=?', step, me.id), d.q('DELETE FROM sessions WHERE user=? AND hash<>?', me.id, await sha(tokenOf(req))), askOtp(d, me.id), audit(d, c.by, '开启动态码')]); return {};
   }],
-  'POST /api/otp/off': ['', async c => { if (c.me.role === 'admin') throw new Bad('管理员不能关掉动态码。换手机请点“换手机”', 409); await checkMine(c, c.b.pass, 'pass', myOtp(c.b)); await c.d.batch([c.d.q('UPDATE users SET otp=NULL,otp_new=NULL WHERE id=?', c.me.id), audit(c.d, c.by, '关闭动态码')]); return {}; }],
+  'POST /api/otp/off': ['', async c => { if (c.me.role === 'admin') throw new Bad('管理员不能关掉动态码。换手机请点“换手机”', 409); await checkMine(c, c.b.pass, 'pass', myOtp(c.b)); await c.d.batch([c.d.q('UPDATE users SET otp=NULL,otp_new=NULL WHERE id=?', c.me.id), askOtp(c.d, c.me.id), audit(c.d, c.by, '关闭动态码')]); return {}; }],
   'GET /api/users': ['admin', async ({ d }) => ({ users: (await d.all('SELECT id,name,role,off,otp IS NOT NULL otp,avatar FROM users ORDER BY id')).map(u => ({ ...u, off: !!u.off, otp: !!u.otp })) })],
   'POST /api/user': ['admin', async c => {
     const { keys, d, b, me } = c, role = String(b.role); if (!Object.hasOwn(CAPS, role)) throw new Bad('请选择权限', 400, { field: 'role' });
@@ -351,9 +367,18 @@ export const routes = {
     if (id === me.id && (b.pass || b.otpReset)) throw new Bad('自己的密码和动态码请到“我的账号”里改');
     const h = b.pass ? await newPass(keys, u.name, b.pass) : [], what = [role !== u.role && `权限 ${u.role} 改成 ${role}`, off !== u.off && (off ? '停用' : '启用'), b.pass && '重设密码', b.otpReset && '清除动态码'].filter(Boolean);
     if (!what.length) return {};
-    try { await d.batch([d.q(`UPDATE users SET role=?,off=?${b.pass ? ',pass=?,salt=?,iter=?,must=1' : ''}${b.otpReset ? ',otp=NULL,otp_new=NULL' : ''} WHERE id=?`, role, off, ...h, id), ...(id === me.id ? [] : b.pass || b.otpReset || off ? [...kick(d, id), ...(b.pass ? await calm(d, id) : [])] : [d.q('DELETE FROM sessions WHERE user=?', id)]), d.guard("EXISTS(SELECT 1 FROM users WHERE role='admin' AND off=0)"), audit(d, c.by, '修改账号', `${u.name}：${what.join('，')}`)]); }
+    try { await d.batch([d.q(`UPDATE users SET role=?,off=?${b.pass ? ',pass=?,salt=?,iter=?,must=1' : ''}${b.otpReset ? ',otp=NULL,otp_new=NULL' : ''} WHERE id=?`, role, off, ...h, id), ...(id === me.id ? [] : b.pass || b.otpReset || off ? [...kick(d, id), ...(b.pass ? await calm(d, id) : [])] : [d.q('DELETE FROM sessions WHERE user=?', id), askOtp(d, id)]), d.guard("EXISTS(SELECT 1 FROM users WHERE role='admin' AND off=0)"), audit(d, c.by, '修改账号', `${u.name}：${what.join('，')}`)]); }
     catch (e) { if (isErr(e, 'guard_ok')) throw new Bad('至少要留一个在用的管理员', 409); throw e; }
     return {};
+  }, { sure: true }],
+  // 登录规矩：只能从给的几个里选。改短以后，已经登录的也按新的算
+  'GET /api/rules': ['admin', async ({ d }) => ({ rules: await rulesOf(d), choices: CHOICES })],
+  'POST /api/rules': ['admin', async ({ d, b, by }) => {
+    const old = await rulesOf(d), now = {}, say = [], WHO = { staff: '员工', admin: '管理员' }, WHAT = { stay: '登录保持', idle: '没动退出', otp: '动态码' };
+    for (const w of Object.keys(CHOICES)) { now[w] = {}; for (const k of Object.keys(CHOICES[w])) { const v = b[w]?.[k]; if (!CHOICES[w][k].includes(v)) throw new Bad('请从给的选项里选'); now[w][k] = v; if (v !== old[w][k]) say.push(`${WHO[w]}${WHAT[k]}从 ${old[w][k]} 小时改成 ${v} 小时`); } }
+    // 改之前、改之后各清一次到时间的，免得以后改长了又活过来
+    const sweep = () => d.q(`DELETE FROM sessions WHERE rowid IN (SELECT s.rowid FROM sessions s JOIN users u ON u.id=s.user WHERE NOT (${alive(Date.now())}))`);
+    if (say.length) await d.batch([sweep(), d.q("INSERT INTO meta(k,v) VALUES('login_rules',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", JSON.stringify(now)), sweep(), audit(d, by, '改登录规矩', say.join('，')), alarm(d, 'rules', 0, '', by.name)]); return { rules: now };
   }, { sure: true }],
   'GET /api/audit': ['admin', async ({ d, url }) => {
     const p = url.searchParams, get = k => (p.get(k) || '').trim(), q = get('q'), act = get('act'), dev = get('dev'), w = ['id<?1'], v = [get('before') ? intId(get('before')) : Number.MAX_SAFE_INTEGER];
@@ -375,6 +400,7 @@ const ALERT = {
   rewrap: () => ['danger', '有人用恢复码换了主密钥', '不是您安排的话，请马上查一下 Cloudflare 账号。'],
   key: (n, name) => ['warning', `${n}的账号加了一把通行密钥`, `名字是“${name}”，用它登录不用填密码。如果不是本人加的，请马上到“我的账号”里删掉它，再改密码。`],
   company: (n, by) => ['warning', '公司资料被改过', `${by}改的。请核对合同上印的开户行和账号。`],
+  rules: (n, by) => ['warning', '登录规矩被改过', `${by}改的。请到“安全管理”里看一下对不对。`],
 };
 export async function notices(d, me) {
   const admin = has(me, 'admin'), rows = await d.all(`SELECT * FROM alerts WHERE ts>?1 AND (kind LIKE 'key:%' OR kind LIKE 'new:%' OR kind IN (SELECT value FROM json_each(?2))) AND (user=?3 AND (kind LIKE 'key:%' OR kind LIKE 'new:%' OR kind='code') OR ?4 AND kind NOT LIKE 'new:%') ORDER BY kind LIKE 'new:%', ts DESC LIMIT 30`, Date.now() - 7 * DAY, JSON.stringify(Object.keys(ALERT)), me.id, +admin); // 新设备的提醒只给本人看

@@ -219,8 +219,8 @@ function sessionGone() {
   }, { relogin: true, check: me.otp ? checkCode('otp') : null });
   L.passkey = async () => { await call('/api/passkey/login', { ...await signKey(), name: me.name }, true); close(L); toast('success', '登录好了，请接着做'); if (!layers.length) await load(); };
 }
-async function logout() {
-  await call('/api/logout', {}); D = mine = null; $$('#toasts > :not(#new-version)').forEach(x => x.remove()); C.vals = {}; C.err = {}; M.rows = users = audit = pickedBackup = null; ON_LOGOUT.forEach(f => f()); location.hash = ''; start();
+async function logout(forget) {
+  await call('/api/logout', { forget }); D = mine = null; $$('#toasts > :not(#new-version)').forEach(x => x.remove()); C.vals = {}; C.err = {}; M.rows = users = audit = pickedBackup = null; ON_LOGOUT.forEach(f => f()); location.hash = ''; start();
 }
 
 /* ---------- 页面外框 ---------- */
@@ -729,7 +729,7 @@ function userPass(u) {
 
 /* ---------- 菜单里有什么。名字:参数:参数 ---------- */
 const MENUS = {
-  user: () => [[{ t: '我的账号', act: 'go', data: { to: 'me' } }, { t: '关于', act: 'about' }, '-', { t: '退出登录', act: 'logout' }]],
+  user: () => [[{ t: '我的账号', act: 'go', data: { to: 'me' } }, { t: '关于', act: 'about' }, '-', { t: '退出登录', act: 'logout' }, ...(D.me.otp ? [{ t: '退出，并忘掉这台设备', act: 'logout', data: { forget: 1 } }] : [])]],
   theme: () => [[['look', '主题', [['', '默认'], ['felt', 'Project Felt']]], ['theme', '深浅色', [['', '跟随系统'], ['light', '浅色'], ['dark', '深色']]], ['contrast', '对比度', [['', '跟随系统'], ['normal', '默认'], ['high', '高对比度'], ['glass', '玻璃']]]].map(([k, t, l]) =>
     `<div class="pf-v6-c-menu__search"><p class="theme-title" id="theme-${k}">${t}</p>${toggles(l.map(([v, n]) => ({ t: n, on: v === themeNow(k), act: 'theme', data: { k, v } })), `aria-labelledby="theme-${k}"`)}</div>`).join('<hr class="pf-v6-c-divider">')],
   more: () => [[can(2) && { t: '新增物料', act: 'item-new' }, can(2) && { t: '从 Excel 导入', act: 'import' }, { t: '导出表格', act: 'items-csv' }]],
@@ -746,7 +746,7 @@ const ACT = {
   reload: () => location.reload(), theme(b) { const go = () => { setTheme(b.dataset.k, b.dataset.v); pressed(b); }; if (document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches) document.startViewTransition(go); else go(); }, skip: () => $('#main').focus(),
   menu: () => setNav($('.pf-v6-c-page__sidebar').inert),
   go: b => { location.hash = b.dataset.to; },
-  logout: () => (countDirty() ? confirmBox('退出登录？', '还没提交的盘点数字会丢掉。', '退出', logout) : logout()),
+  logout(b) { const go = () => logout(!!b.dataset.forget); return countDirty() ? confirmBox('退出登录？', '还没提交的盘点数字会丢掉。', '退出', go) : go(); },
   'auth-recover': () => authPage('recover'),
   'auth-back': () => authPage('login', { name: authPage.hold?.name }),
   eye(b) { const i = $('input', b.closest('.pf-v6-c-input-group')), show = i.type === 'password'; i.type = show ? 'text' : 'password'; b.firstElementChild.innerHTML = icon(show ? 'eye-off' : 'eye'); b.setAttribute('aria-label', show ? '隐藏密码' : '显示密码'); },

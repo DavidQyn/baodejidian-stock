@@ -25,11 +25,11 @@ export const routes = {
     // 一台：只踢它。net：它用过的两种地址（服务器看到的）一起踢、一起封，只封一种的话，换另一种马上又能登录
     const id = intId(b.id), hours = Number(b.hours || 0), now = Date.now(); if (!HOURS.includes(hours)) throw new Bad('网络地址不对，请刷新页面'); if (id === me.sid && !b.net) throw new Bad('这是您正在用的这台，请点右上角退出登录', 409);
     const s = await d.one('SELECT u.name, s.ip4, s.ip6 FROM sessions s JOIN users u ON u.id=s.user WHERE s.rowid=? AND s.made=?', id, Number(b.made)); if (!s) throw new Bad('这台已经退出了', 404);
-    if (!b.net) { await d.batch([d.q('DELETE FROM sessions WHERE rowid=? AND made=?', id, Number(b.made)), audit(d, by, '踢下线', `${s.name}，${s.ip4 || s.ip6}`)]); return { n: 1 }; }
+    if (!b.net) { await d.batch([d.q('UPDATE devices SET otp=0 WHERE user=(SELECT user FROM sessions WHERE rowid=? AND made=?)', id, Number(b.made)), d.q('DELETE FROM sessions WHERE rowid=? AND made=?', id, Number(b.made)), audit(d, by, '踢下线', `${s.name}，${s.ip4 || s.ip6}`)]); return { n: 1 }; }
     const at = nets(s); if (!at.length) throw new Bad('还不知道这台的网络地址，只能踢这一台', 409);
     if (hours) { const x = (await admins(d)).filter(a => a.nets.some(n => at.includes(n))), own = x.some(a => a.id === me.sid); if (x.length) throw new Bad(`${own ? '您自己' : `管理员${x[0].name}`}也在这个网络里，封了会把${own ? '自己' : '这位管理员'}锁在外面。可以只踢下线`, 409); }
     const ids = (await d.all('SELECT rowid id, ip4, ip6 FROM sessions WHERE exp>?', now)).filter(s => s.id !== me.sid && nets(s).some(n => at.includes(n))).map(s => s.id);
-    await d.batch([d.q('DELETE FROM sessions WHERE rowid IN (SELECT value FROM json_each(?))', JSON.stringify(ids)), ...(hours ? at.map(net => d.q('INSERT INTO blocks(net,until,by,made) VALUES(?,?,?,?) ON CONFLICT(net) DO UPDATE SET until=excluded.until, by=excluded.by, made=excluded.made', net, now + hours * 3600e3, me.name, now)) : []), audit(d, by, hours ? '封网络' : '按网络踢下线', `${at.join('，')}，踢了 ${ids.length} 台${hours ? `，${hours / 24} 天内不能登录` : ''}`)]);
+    await d.batch([d.q('UPDATE devices SET otp=0 WHERE user IN (SELECT user FROM sessions WHERE rowid IN (SELECT value FROM json_each(?)))', JSON.stringify(ids)), d.q('DELETE FROM sessions WHERE rowid IN (SELECT value FROM json_each(?))', JSON.stringify(ids)), ...(hours ? at.map(net => d.q('INSERT INTO blocks(net,until,by,made) VALUES(?,?,?,?) ON CONFLICT(net) DO UPDATE SET until=excluded.until, by=excluded.by, made=excluded.made', net, now + hours * 3600e3, me.name, now)) : []), audit(d, by, hours ? '封网络' : '按网络踢下线', `${at.join('，')}，踢了 ${ids.length} 台${hours ? `，${hours / 24} 天内不能登录` : ''}`)]);
     return { n: ids.length };
   }, { sure: true }],
   'POST /api/block/del': ['admin', async ({ d, b, by }) => {
