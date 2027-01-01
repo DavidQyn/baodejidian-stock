@@ -78,7 +78,9 @@ export const routes = {
       if (isErr(e, 'STOCK_SHORT')) throw new Bad('这批料后来已经用掉或发掉了一部分，退回去会变成负数，不能撤回。请先冲销后来的单子，或者用盘点改数', 409); if (isErr(e, 'STOCK_OFF')) throw new Bad('有物料已经停用，请先启用再撤回', 409);
       if (isErr(e, 'FOREIGN KEY') || isErr(e, 'guard') || isErr(e, 'CHECK')) throw new Bad('这批物料已经用在订单、报价或别的单据里了，不能整批撤回', 409); throw e;
     } return {};
-  }, { sure: true }],
+  }, { sure: true, ask: async ({ d, b }) => {
+    const id = intId(b.id), force = b.force === true, s = await d.one('SELECT name, party, docs FROM sheets WHERE id=? AND undone=0', id); return s && { say: `整批撤回导入“${s.name}”（${s.party}，${s.docs} 张单）${force ? '，后来又用过的物料也照样退' : ''}`, b: { id, force } };
+  } }],
 };
 // 物料没有出入库，但已经用在订单、预留或单价里，删不掉
 const tied = id => `SELECT 1 x WHERE EXISTS(SELECT 1 FROM items i WHERE i.imp=${id} AND (EXISTS(SELECT 1 FROM order_lines WHERE item=i.id) OR EXISTS(SELECT 1 FROM holds WHERE item=i.id) OR EXISTS(SELECT 1 FROM item_prices WHERE id=i.id)))`;

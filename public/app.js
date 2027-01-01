@@ -20,7 +20,8 @@ let mine = null, users = null, audit = null, pickedBackup = null;
 const TYPES = { in: '入库', out: '出库', count: '盘点', void: '冲销' };
 const COLOR = { in: 'green', out: 'blue', count: 'purple', void: 'orange' };
 const ROLES = { staff: '仓管', sales: '业务', viewer: '只看', admin: '管理员' };
-const ROLE_OPTIONS = [['staff', '仓管：能入库、出库、盘点，能更新订单进度'], ['sales', '业务：管订单、客户、报价、合同，能看价格'], ['viewer', '只看：不能改任何东西'], ['admin', '管理员：什么都能做']];
+const ROLE_OPTIONS = [['staff', '仓管：能入库、出库、盘点，能更新订单进度'], ['sales', '业务：管订单、客户、报价、合同，能看价格'], ['viewer', '只看：不能改任何东西'], ['admin', '管理员：日常的都能做，要紧的事要 root 批准']];
+const roleOptions = () => ROLE_OPTIONS.filter(x => x[0] !== 'admin' || can('root')), mayEdit = u => u.id === D.me.id || (can('root') ? !u.root : u.role !== 'admin');
 const PARTY = { 采购入库: '供应商', 客户来料: '客户', 成品发货: '客户', 退客户料: '客户' };
 const PAGES = [ // [地址, 名称, 至少要什么权限]
   ['仓库', [['home', '总览', 1], ['items', '库存', 1], ['moves', '出入库记录', 1], ['count', '盘点', 2]]],
@@ -50,6 +51,7 @@ async function call(url, body, own, auto) {
   const out = await r.json().catch(() => null);
   if (r.ok && out) return out;
   if (out?.need === 'sure') { await askSure(); return call(url, body, own); }
+  if (out?.need === 'ask') return askRoot(out.say, url, body); // 要 root 批准的
   const e = Object.assign(new Error(out?.error || '服务器没有正常回应，请稍后再点一次。填的内容还在，不会重复记。'), { field: out?.field, item: out?.item, otp: out?.otp, need: out?.need, status: r.status, unsure: r.status >= 500 });
   if (r.status === 401 && D && !own) { e.message = '登录过期了，请重新登录后再点一次。'; sessionGone(); }
   throw e;
@@ -164,7 +166,7 @@ function authPage(mode, hold) {
       + field('name', '用户名', { need: 1, attrs: 'autocomplete="username" maxlength="20" autocapitalize="off" spellcheck="false"' }) + newPassFields(),
     otp: () => field(OTP_FIELD[0], OTP_FIELD[1], { ...OTP_FIELD[2], attrs: OTP_FIELD[2].attrs + ' autofocus' }),
     code: () => codeFields(hold.code),
-    recover: () => field('name', '管理员用户名', { need: 1, attrs: 'autocomplete="username" maxlength="20" autocapitalize="off" spellcheck="false" autofocus' }) + RECOVERY_FIELD('建管理员时抄下的那 6 组字符。') + newPassFields('新密码'),
+    recover: () => field('name', 'root 用户名', { need: 1, attrs: 'autocomplete="username" maxlength="20" autocapitalize="off" spellcheck="false" autofocus' }) + RECOVERY_FIELD('建第一个账号时抄下的那 6 组字符。别的管理员忘了密码，请 root 重设。') + newPassFields('新密码'),
     newpass: () => (hold.key ? '' : NOW_PASS('现在的密码')) + newPassFields('新密码', hold.name),
     ask: () => NOW_PASS('密码'),
     scan: () => otpSteps(hold),
@@ -291,7 +293,7 @@ const FILTERS = { // 每个列表有哪些筛选
   moves: () => [{ key: 'type', t: '类型', options: [['', '全部类型'], ...Object.entries(TYPES)] }],
   audit: () => [{ key: 'when', t: '时间', options: [['', '全部时间'], ['1', '今天'], ['7', '最近 7 天'], ['30', '最近 30 天']] },
     { key: 'who', t: '账号', options: [['', '全部账号'], ...(users || []).map(u => [u.name, u.name])] },
-    { key: 'act', t: '做了什么', options: [['', '全部'], ['login', '登录'], ['fail', '登录失败'], ['key', '密码和通行密钥'], ['user', '账号和权限'], ['data', '备份、导入和导出'], ['other', '别的']] },
+    { key: 'act', t: '做了什么', options: [['', '全部'], ['login', '登录'], ['fail', '登录失败'], ['key', '密码和通行密钥'], ['user', '账号和权限'], ['ask', '申请和批准'], ['data', '备份、导入和导出'], ['other', '别的']] },
     { key: 'dev', t: '设备', options: [['', '全部设备'], ['iPhone', 'iPhone'], ['iPad', 'iPad'], ['Android', '安卓'], ['Windows', 'Windows'], ['Mac', 'Mac'], ['app', '桌面版'], ['none', '未记录']] }],
 };
 const orderOf = s => (s.dir < 0 ? '-' : '') + s.sort;
@@ -383,19 +385,19 @@ const VIEW = {
         setRow('密码', '改密码后，其他手机和电脑上会自动退出。', btn('改密码', 'pass')),
         setRow('动态码', '登录时除了密码，还要填手机上显示的 6 位数字。', on ? (D.me.role === 'admin' ? '' : btn('关闭', 'otp-off', { kind: 'link' }) + ' ') + btn('换手机', 'otp-on') : btn('开启', 'otp-on'), { state: on ? status('已开启', 'success') : label('没有开启') }),
         keyRow(),
-        D.me.role === 'admin' && setRow('恢复码', '主密钥丢了、换系统恢复备份、管理员忘了密码时用。找不到了就重新生成，旧的会作废。', btn('重新生成', 'recovery-new')),
+        can('root') && setRow('恢复码', '主密钥丢了、换系统恢复备份、root 忘了密码时用。找不到了就重新生成，旧的会作废。', btn('重新生成', 'recovery-new')),
       ]),
     ));
   },
   users() {
     if (!users) queueMicrotask(loadUsers);
-    return head('员工和管理员在同一个页面登录，登录后按权限显示菜单。', actions([btn('新增账号', 'user-new', { kind: 'primary' })])) + section(table('账号', [
+    return head('员工和管理员在同一个页面登录，登录后按权限显示菜单。', actions([btn('新增账号', 'user-new', { kind: 'primary' })])) + section(two(rootCard(), card('账号', table('账号', [
       { t: '用户名', c: u => `<div class="pf-v6-l-flex pf-m-align-items-center pf-m-space-items-sm pf-m-nowrap"><div class="pf-v6-l-flex__item">${avatar(u, 'md')}</div><div class="pf-v6-l-flex__item">${link(u.name, 'user', { id: u.id })}${u.id === D.me.id ? small('就是您') : ''}</div></div>` },
-      { t: '权限', c: u => ROLES[u.role] || esc(u.role) },
+      { t: '权限', c: u => (u.root ? label('root', 'purple') : ROLES[u.role] || esc(u.role)) },
       { t: '动态码', tip: '登录时除了密码，还要填手机 App 上的 6 位数字。', c: u => (u.otp ? status('已开启', 'success') : '没有开启') },
       { t: '状态', c: u => (u.off ? label('已停用') : label('在用', 'green')) },
       { say: '操作', td: 'pf-v6-c-table__action', c: u => kebab(`acct:${u.id}`, `${u.name} 的操作`) },
-    ], users));
+    ], users))));
   },
   cats() {
     const n = c => D.items.filter(i => i.cat === c).length;
@@ -713,14 +715,14 @@ function otpOff() {
 }
 const saveUser = async (u, more) => { await call('/api/user', { id: u.id, name: u.name, role: u.role, off: u.off, ...more }); users = null; await load(); };
 function userNew() {
-  formModal('新增账号', field('name', '用户名', { need: 1, attrs: 'maxlength="20" autocomplete="off" autocapitalize="off" spellcheck="false"', help: '建好后不能改。' }) + field('role', '权限', { options: ROLE_OPTIONS, value: 'staff' }) + newPassFields('初始密码') + '<p>本人第一次登录时，会要求换成自己的密码。</p>', '建好', async (v, f, L) => {
+  formModal('新增账号', field('name', '用户名', { need: 1, attrs: 'maxlength="20" autocomplete="off" autocapitalize="off" spellcheck="false"', help: '建好后不能改。' }) + field('role', '权限', { options: roleOptions(), value: 'staff' }) + newPassFields('初始密码') + '<p>本人第一次登录时，会要求换成自己的密码。</p>', '建好', async (v, f, L) => {
     await call('/api/user', { name: v.name.trim(), role: v.role, off: false, pass: await freshKey(v.pass) }); users = null;
     DONE(L, `建好了。请让${v.name.trim()}打开 ${location.origin} 登录`); await load();
   }, { check: checkNewPass() });
 }
 function userEdit(u) {
-  const self = u.id === D.me.id;
-  formModal(`修改账号 ${u.name}`, self ? '<p>不能停用自己，也不能改自己的权限。请让另一位管理员来改。</p>' : field('role', '权限', { options: ROLE_OPTIONS, value: u.role }) + field('off', '状态', { options: [['', '在用'], ['1', '停用，不能再登录']], value: u.off ? '1' : '' }), self ? '知道了' : '保存', async (v, f, L) => {
+  const self = u.id === D.me.id; if (!mayEdit(u)) return toast('info', u.root ? 'root 的账号只有本人能改' : '管理员的账号只有 root 能改');
+  formModal(`修改账号 ${u.name}`, self ? '<p>不能停用自己，也不能改自己的权限。请让 root 来改。root 自己要退，请在账号管理上面移交或者退出。</p>' : field('role', '权限', { options: roleOptions(), value: u.role }) + field('off', '状态', { options: [['', '在用'], ['1', '停用，不能再登录']], value: u.off ? '1' : '' }), self ? '知道了' : '保存', async (v, f, L) => {
     if (!self) await saveUser(u, { role: v.role, off: !!v.off }); DONE(L, self ? '' : '已保存');
   });
 }
@@ -735,7 +737,7 @@ const MENUS = {
     `<div class="pf-v6-c-menu__search"><p class="theme-title" id="theme-${k}">${t}</p>${toggles(l.map(([v, n]) => ({ t: n, on: v === themeNow(k), act: 'theme', data: { k, v } })), `aria-labelledby="theme-${k}"`)}</div>`).join('<hr class="pf-v6-c-divider">')],
   more: () => [[can(2) && { t: '新增物料', act: 'item-new' }, can(2) && { t: '从 Excel 导入', act: 'import' }, { t: '导出表格', act: 'items-csv' }]],
   row(id) { const i = item(id); return [[!i.off && { t: '入库', act: 'in', data: { id } }, !i.off && { t: '出库', act: 'out', data: { id }, off: !i.qty }, { t: '修改', act: 'item-edit', data: { id } }, '-', { t: i.off ? '重新启用' : '停用', act: 'item-off', data: { id }, sub: !i.off && i.qty ? '库存是 0 才能停用' : '', off: !i.off && !!i.qty }]]; },
-  acct(id) { const u = users.find(x => x.id === Number(id)); return [[{ t: '改权限和状态', act: 'user', data: { id } }, { t: '重设密码', act: 'user-pass', data: { id }, off: u.id === D.me.id, sub: u.id === D.me.id ? '请到“我的账号”里改' : '' }, u.otp && u.id !== D.me.id && { t: '清除动态码', act: 'user-otp', data: { id }, danger: true }]]; },
+  acct(id) { const u = users.find(x => x.id === Number(id)); if (!mayEdit(u)) return [[{ t: u.root ? 'root 的账号只有本人能改' : '管理员的账号只有 root 能改', act: 'close', off: true }]]; return [[{ t: '改权限和状态', act: 'user', data: { id } }, { t: '重设密码', act: 'user-pass', data: { id }, off: u.id === D.me.id, sub: u.id === D.me.id ? '请到“我的账号”里改' : '' }, u.otp && u.id !== D.me.id && { t: '清除动态码', act: 'user-otp', data: { id }, danger: true }]]; },
   f(list, key) { const s = LIST[list], f = FILTERS[list]().find(x => x.key === key), now = key === 'order' ? orderOf(s) : s[key]; return [f.options.map(([v, t]) => ({ t, on: v === now, act: 'filter', data: { list, key, v } })), true]; },
   per: list => [PER.map(n => ({ t: `每页 ${n} 条`, on: LIST[list].per === n, act: 'per', data: { list, v: n } })), true],
 };
@@ -798,22 +800,23 @@ const ACT = {
     await call('/api/cats', { cats: [...D.cats, v.cat.trim()] }).catch(e => { throw Object.assign(e, { field: 'cat' }); }); await load(); DONE(L, '已新增');
   }, { check: v => ({ cat: D.cats.includes(v.cat.trim()) && '已经有这个类别了' }) }),
   'cat-del'(b) { const c = b.dataset.cat, n = D.items.filter(i => i.cat === c).length; if (D.cats.length < 2) return toast('warning', '至少留一个类别'); confirmBox(`删除类别“${c}”？`, n ? `有 ${n} 种物料在用这个类别。物料不会动，只是新增时选不到它了。` : '还没有物料用它。', '删除', async () => { await call('/api/cats', { cats: D.cats.filter(x => x !== c) }); await load(); toast('success', '已删除'); }, 'danger'); },
-  // 一段一段要，齐了才存成文件
-  async backup(b) {
-    busy(b, true, '正在准备'); try {
-      let got, next, r;
-      for (let i = 0; ; i++) {
-        got = []; next = '';
-        do { r = await call('/api/backup' + (next && '?next=' + encodeURIComponent(next))); got.push(r.part); next = r.next; $(`.${B}__text`, b).textContent = `已下载 ${got.length} 段`; } while (next);
-        if (!r.changed) break; if (i === 2) throw new Error('一直有人在改数据，请在没人用的时候再下载。');
-      }
-      saveBlob(new Blob(got), `库存备份-${D.today}.kucun`); toast('success', '备份已下载');
-    } catch (e) { throw new Error(`备份没有下载完，没有存成文件。${e.message}`); } finally { if (b.isConnected) busy(b, false); }
-  },
+  backup: b => backupAll(b),
   file: b => $('[data-file]', b.closest('.pf-v6-c-file-upload, [data-filebox]')).click(),
   'file-clear'(b) { if (b.dataset.kind === 'sheet') return ACT['sheet-no'](); const box = b.closest('.pf-v6-c-file-upload'); $('[data-file-name]', box).value = ''; const t = $('[data-paste]', box); t.value = ''; previewPaste(t); t.focus(); },
   restore: () => modal('从备份恢复', stack('<p>选以前下载的备份文件。选好以后还会再问一次，才开始恢复。</p>', dropBox('json', '.kucun', '文件名以 .kucun 结尾')), btn('取消', 'close', { kind: 'link' })),
 };
+// 一段一段要，齐了才存成文件。first：root 批准以后执行时，第一段已经拿到了，后面凭 pass 接着要
+async function backupAll(b, first) {
+  const pass = first?.pass, say = t => { if (b) $(`.${B}__text`, b).textContent = t; }; if (b) busy(b, true, '正在准备'); try {
+    let got, next, r;
+    for (let i = 0; ; i++) {
+      got = []; next = '';
+      do { r = first || await call('/api/backup' + (next ? '?next=' + encodeURIComponent(next) : pass ? '?pass=' + encodeURIComponent(pass) : '')); first = null; got.push(r.part); next = r.next; say(`已下载 ${got.length} 段`); } while (next);
+      if (!r.changed) break; if (i === 2) throw new Error('一直有人在改数据，请在没人用的时候再下载。');
+    }
+    saveBlob(new Blob(got), `库存备份-${D.today}.kucun`); toast('success', '备份已下载');
+  } catch (e) { if (e.asked) throw e; throw new Error(`备份没有下载完，没有存成文件。${e.message}`); } finally { if (b?.isConnected) busy(b, false); }
+}
 // 别的系统的备份，要再填那个系统的恢复码
 function restoreBox(code) {
   formModal('用这份备份恢复？', `<p>会把 ${esc(pickedBackup.name)} 里的内容放进来。</p>${code ? `<p>这份备份是另一个系统的。恢复后，这个系统也改用那个恢复码，现在的恢复码作废。</p>${RECOVERY_FIELD('下载这份备份时，那个系统的恢复码。')}` : ''}`, '恢复', async (v, f, L) => {
@@ -843,7 +846,7 @@ document.addEventListener('click', async e => {
   else if (!wideNav.matches && $('.pf-v6-c-page__sidebar.pf-m-expanded') && !e.target.closest('.pf-v6-c-page__sidebar, [data-act="menu"]')) setNav(false);
   const b = e.target.closest('[data-act]'), act = b && ACT[b.dataset.act]; if (!act || b.disabled || b.getAttribute('aria-disabled') === 'true') return;
   e.preventDefault(); if (popup?.el.contains(b) && !popup.stay) closeMenu(true);
-  try { await act(b); } catch (x) { if (D || !x.status) toast('danger', x.message); }
+  try { await act(b); } catch (x) { if (!x.asked && (D || !x.status)) toast('danger', x.message); }
 });
 document.addEventListener('submit', e => {
   e.preventDefault(); const f = e.target;

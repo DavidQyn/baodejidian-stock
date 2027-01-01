@@ -53,7 +53,7 @@ VIEW.backup = () => {
   return head('每天凌晨自动备份到云端。建议每月再下载一份，存到自己的电脑上。', '') + section(two(setList('做备份和恢复', [
     setRow('自动备份', SYS.off ? '这个系统没有配云端的备份空间，请先自己下载。' : `每天凌晨 2 点（北京时间）做一份，留 15 天，每个月第一份留半年。${small(l ? last ? `最近一次：${stamp(last.at)}，${sizeOf(last.size)}` : '还没有做过' : '正在读取')}`, SYS.off ? '' : btn('现在备份一份', 'backup-now'), { state: SYS.off ? status('还没有接上', 'warning') : '' }),
     setRow('下载到自己的电脑', '里面有库存、客户、询价、订单和单据，整个文件是加密的。<strong>不包含图纸文件</strong>，图纸请自己另外留一份。恢复到新系统时要用恢复码。', btn('下载备份', 'backup')),
-    setRow('从备份恢复', full ? '只能恢复到空的库存里。现在已经有物料了，不能恢复。' : '用以前下载的备份文件恢复。只能恢复到空的库存里。', full ? '' : btn('恢复', 'restore')),
+    setRow('从备份恢复', full ? '只能恢复到空的库存里。现在已经有物料了，不能恢复。' : '用以前下载的备份文件恢复。只能恢复到空的库存里。', full ? '' : can('root') ? btn('恢复', 'restore') : '', full || can('root') ? {} : { state: label('只有 root 能做') }),
   ]), card('云端的备份', SYS.off ? '还没有接上云端的备份空间。' : table('云端的备份', [
     { t: '时间', c: x => stamp(x.at) }, { t: '大小', c: x => sizeOf(x.size) }, { t: '怎么来的', c: x => (x.by ? `${label('手动')} ${esc(x.by)}` : label('自动', 'blue')) }, { t: '留到', c: x => stamp(x.until).slice(0, 10) },
     { say: '操作', c: x => btn('下载', 'backup-get', { kind: 'link inline', data: { at: x.at } }) },
@@ -67,12 +67,13 @@ Object.assign(ACT, {
       toast('success', '备份好了');
     } finally { if (b.isConnected) busy(b, false); } if (page === 'backup') draw();
   },
-  async 'backup-get'(b) {
-    const at = Number(b.dataset.at), got = []; busy(b, true, '正在准备');
-    try { for (let n = 0, all = 1; n < all; n++) { const r = await call(`/api/backups/part?at=${at}&n=${n}`); got.push(r.part); all = r.parts; segText(b, n + 1, all); } saveBlob(new Blob(got), `库存备份-${stamp(at).slice(0, 16).replace(' ', '-').replace(':', '')}.kucun`); toast('success', '备份已下载'); }
-    finally { if (b.isConnected) busy(b, false); }
-  },
+  'backup-get': b => backupCloud(Number(b.dataset.at), b),
 });
+async function backupCloud(at, b, first) {
+  const got = [], pass = first?.pass ? '&pass=' + encodeURIComponent(first.pass) : ''; if (b) busy(b, true, '正在准备');
+  try { for (let n = 0, all = 1; n < all; n++) { const r = first || await call(`/api/backups/part?at=${at}&n=${n}${pass}`); first = null; got.push(r.part); all = r.parts; if (b) segText(b, n + 1, all); } saveBlob(new Blob(got), `库存备份-${stamp(at).slice(0, 16).replace(' ', '-').replace(':', '')}.kucun`); toast('success', '备份已下载'); }
+  finally { if (b?.isConnected) busy(b, false); }
+}
 
 /* ---------- 关于：PatternFly 的 About modal ---------- */
 ACT.about = () => {

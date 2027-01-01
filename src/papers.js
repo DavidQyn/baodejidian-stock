@@ -192,7 +192,7 @@ export const routes = {
   'POST /api/paper': ['order', x => { const t = need(x.me, x.b.type); return t === 'contract' ? contract(x) : delivery(x); }],
   'POST /api/paper/void': ['order', cancel],
   'GET /api/paper/settings': ['admin', async ({ d, env }) => settings(d, env)],
-  'POST /api/paper/company': ['admin', async ({ d, env, b, by }) => {
+  'POST /api/paper/company': ['root', async ({ d, env, b, by }) => {
     const c = Object.fromEntries(Object.entries(COMPANY).map(([k, [t, n]]) => [k, text(b[k], t, n, false, k)]));
     await d.batch([d.q("INSERT INTO meta(k,v) VALUES('paper_company',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", await seal(env, 'meta.paper_company', JSON.stringify(c), '')), audit(d, by, '修改公司资料'), alarm(d, 'company', 0, '', by.name)]); return {};
   }, { sure: true }],
