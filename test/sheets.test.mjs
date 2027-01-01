@@ -86,3 +86,10 @@ test('格式整理：流水账、表头换了叫法、日期和数量写成文�
   assert.equal(T.readBook(fake()).infos.length, 0); const again = T.shPlan(T.readBook([{ name: '进料发货', old: false, rows: [['日期', '型号', '零件', '进料', '发货', '备注'], ...J(T.tdRows(b)).map(r => r.map(v => v?.day || v))] }])); assert.deepEqual(J([...again.left]), J([...p.left])); assert.deepEqual(J(again.docs.map(d => d.sign)), J(p.docs.map(d => d.sign)));
   for (const [v, n] of [['12', 12], ['1,2', NaN], ['', null], ['-', null], ['3.5kg', 3.5], ['-3', NaN]]) assert.ok(Object.is(T.tdNum(v).n, n), v); assert.equal(T.tdDay('26/3/4').day, '2026-03-04'); assert.equal(T.tdDay('3/4').day, '');
 });
+test('不声不响漏掉的行：备注里写“累计”的照样读，合计下面又写的要说出来，小计跳过', () => {
+  const T = page(), s = (name, rows) => ({ name, old: false, rows }), sum = b => b.sheets.reduce((n, x) => n + x.rows.reduce((m, w) => m + [...w.in.values(), ...w.out.values()].reduce((a, q) => a + q, 0), 0), 0), lost = b => b.infos.flatMap(i => i.lost.map(l => `${i.name}:${l.line}:${l.why}`));
+  let b = T.readBook([s('流水', [['日期', '型号', '零件', '进料', '发货', '备注'], ['2026-01-05', 'A1', '甲件', 100], ['2026-01-06', 'A1', '甲件', , 40, '累计差 5 件'], ['小计', , , 100, 40], ['2026-01-07', 'A1', '乙件', 7, , '小计已对过'], [, '合计', , 107, 40]])]); assert.equal(sum(b), 147); assert.equal(lost(b).length, 0);
+  b = T.readBook([s('宽表', [[, '进料', , '发货'], ['日期', ...P, '乙件', '甲件', '备注'], ['2026-01-05', 10, 20], ['小计', 10, 20], ['2026-01-06', 1, 1], ['合计', 11, 21], [, 3, 3], ['2026-01-09', 5, 5, , , '后来补的']])]); assert.equal(sum(b), 32); assert.deepEqual([...lost(b)], ['宽表:8:写在合计下面，没有读']);
+  b = T.readBook([{ ...sheet('X1进料发货单', [[day(1), 10, 20]]), rows: [...sheet('X1进料发货单', [[day(1), 10, 20]]).rows, [, 4, 4, , , '剩余'], [day(9), 5, 5, , , '后来补的']] }]); assert.equal(sum(b), 30); assert.deepEqual([...lost(b)], ['X1进料发货单:7:写在合计下面，没有读']); assert.match(T.shLeft(b), /第 7 行（写在合计下面/);
+  assert.ok(Number.isNaN(T.tdNum('5 5').n)); assert.equal(T.tdNum('1,200 件').n, 1200);
+});
