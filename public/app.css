@@ -81,3 +81,6 @@ svg.pf-v6-c-avatar { display: block; }
 .chart-tip { position: absolute; pointer-events: none; white-space: nowrap; z-index: var(--pf-t--global--z-index--xs); }
 /* 加通行密钥：选“别的手机”才显示扫码要注意什么 */
 form:not(:has([name="place"][value="away"]:checked)) [data-away] { display: none; }
+/* 手机上的库存列表：名字太长就截断，保证一种物料只占两行 */
+.item-cut { min-width: 0; overflow: hidden; } .item-cut > .pf-v6-c-button { max-width: 100%; } .item-cut .pf-v6-c-button__text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.item-list .pf-v6-c-data-list__cell { display: grid; gap: var(--pf-t--global--spacer--xs); }
