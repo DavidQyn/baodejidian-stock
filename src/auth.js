@@ -188,7 +188,7 @@ const deviceOf = async (d, mark, id) => (mark ? d.one('SELECT exp FROM devices W
 
 // 提醒里写的设备：只用下面这几个词。浏览器报的名字谁都能乱写，不能原样放进去
 function deviceName(ua) {
-  const on = [[/iPhone/, 'iPhone'], [/iPad/, 'iPad'], [/Android/, '安卓设备'], [/Windows/, 'Windows 电脑'], [/Macintosh/, 'Mac'], [/Linux/, 'Linux 电脑']].find(x => x[0].test(ua))?.[1], app = [[/Electron\//, '桌面版'], [/MicroMessenger/, '微信'], [/Edg(A|iOS)?\//, 'Edge'], [/Firefox\/|FxiOS/, 'Firefox'], [/Chrome\/|CriOS/, 'Chrome'], [/Safari\//, 'Safari']].find(x => x[0].test(ua))?.[1];
+  const on = [[/iPhone/, 'iPhone'], [/iPad/, 'iPad'], [/Android/, '安卓设备'], [/Windows/, 'Windows 电脑'], [/Macintosh/, 'Mac'], [/Linux/, 'Linux 电脑']].find(x => x[0].test(ua))?.[1], app = [[/BaodejidianWrapper\//, '桌面版'], [/MicroMessenger/, '微信'], [/Edg(A|iOS)?\//, 'Edge'], [/Firefox\/|FxiOS/, 'Firefox'], [/Chrome\/|CriOS/, 'Chrome'], [/Safari\//, 'Safari']].find(x => x[0].test(ua))?.[1];
   return on && app ? `${on}上的${/^[A-Z]/.test(app) ? ' ' : ''}${app}` : '不认识的设备';
 }
 const countryName = c => { if (!/^[A-Z]{2}$/.test(c)) return ''; try { return new Intl.DisplayNames('zh-CN', { type: 'region' }).of(c); } catch { return ''; } };
@@ -220,6 +220,16 @@ async function signer({ keys, d, url, b }, who, k, no) {
   await d.run('UPDATE passkeys SET count=max(count,?), used=? WHERE id=?', r.count, Date.now(), k.id); return u;
 }
 const myOtp = b => (b.code === undefined ? '' : b.code);
+
+// 安全记录的筛选。条件都写死在这里，不拼人填的字
+const acts = (...a) => `act IN (${a.map(x => `'${x}'`).join(',')})`;
+const ACTS = {
+  login: acts('登录', '允许桌面版登录'), fail: "(act IN ('登录失败','登录没完成') OR act LIKE '%锁 15 分钟%')",
+  key: acts('改密码', '开启动态码', '关闭动态码', '加通行密钥', '删通行密钥', '用恢复码重设密码', '用恢复码换主密钥', '重新生成恢复码', '确认抄好了恢复码'),
+  user: acts('建立第一个管理员', '新增账号', '修改账号', '踢下线', '按网络踢下线', '封网络', '解封网络', '删掉安全提醒'),
+  data: "(act LIKE '%备份%' OR act LIKE '导入%' OR act LIKE '导出%' OR act IN ('撤回导入','下载图纸','读取全部客户联系方式'))",
+};
+const DEVICES = { iPhone: "agent LIKE '%iPhone%'", iPad: "agent LIKE '%iPad%'", Android: "agent LIKE '%Android%'", Windows: "agent LIKE '%Windows%'", Mac: "agent LIKE '%Macintosh%'", app: "agent LIKE '%BaodejidianWrapper/%'", none: "agent=''" };
 
 // [需要的权限, 处理函数, 选项]；权限 null = 不用登录，'' = 登录就行。选项 { sure: true } = 10 分钟内要确认过是本人
 export const routes = {
@@ -346,8 +356,14 @@ export const routes = {
     return {};
   }, { sure: true }],
   'GET /api/audit': ['admin', async ({ d, url }) => {
-    const p = url.searchParams, q = (p.get('q') || '').trim(), before = p.get('before') ? intId(p.get('before')) : Number.MAX_SAFE_INTEGER;
-    const rows = await d.all(`SELECT id,ts,user,ip,place,agent,act,detail FROM audit WHERE id<?1 ${q ? 'AND (' + ['user', 'act', 'detail', 'ip', 'agent'].map(k => k + " LIKE ?2 ESCAPE '\\'").join(' OR ') + ')' : ''} ORDER BY id DESC LIMIT 101`, before, ...(q ? [like(q)] : []));
+    const p = url.searchParams, get = k => (p.get(k) || '').trim(), q = get('q'), act = get('act'), dev = get('dev'), w = ['id<?1'], v = [get('before') ? intId(get('before')) : Number.MAX_SAFE_INTEGER];
+    const on = (sql, x) => { v.push(x); w.push(sql.replaceAll('#', `?${v.length}`)); };
+    if (q) on('(' + ['user', 'act', 'detail', 'ip', 'agent'].map(k => k + " LIKE # ESCAPE '\\'").join(' OR ') + ')', like(q));
+    for (const [k, op] of [['from', '>='], ['to', '<']]) if (get(k)) { const n = Number(get(k)); if (!Number.isSafeInteger(n)) throw new Bad('日期不对'); on(`ts${op}#`, n); }
+    if (get('who')) on('user=#', get('who'));
+    if (act) { if (act !== 'other' && !Object.hasOwn(ACTS, act)) throw new Bad('没有这个筛选'); w.push(act === 'other' ? `NOT (${Object.values(ACTS).join(' OR ')})` : ACTS[act]); }
+    if (dev) { if (!Object.hasOwn(DEVICES, dev)) throw new Bad('没有这个筛选'); w.push(DEVICES[dev]); }
+    const rows = await d.all(`SELECT id,ts,user,ip,place,agent,act,detail FROM audit WHERE ${w.join(' AND ')} ORDER BY id DESC LIMIT 101`, ...v);
     return { rows: rows.slice(0, 100), more: rows.length > 100 };
   }],
 };

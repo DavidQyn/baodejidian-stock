@@ -63,3 +63,11 @@ test('停在动态码那一步：按账号算次数，一天记一条', async ()
   sql('DELETE FROM tries'); const pass = await staff.pass('老板', PASS), one = i => new Client().post('/api/login', { name: '老板', pass, as: 'admin' }, { 'CF-Connecting-IP': `10.0.0.${i}` });
   for (let i = 0; i < 45; i++) await one(i); assert.equal((await one(99)).s, 429); assert.equal(sql("SELECT count(*) n FROM audit WHERE act='登录没完成'")[0].n, 1);
 });
+test('安全记录的筛选：对全部记录生效，几样可以一起用，乱写的拦下', async () => {
+  const get = async q => (await admin.ok('/api/audit?' + new URLSearchParams(q))).rows, now = Date.now();
+  for (let i = 0; i < 105; i++) sql("INSERT INTO audit(ts,user,ip,place,agent,act,detail) VALUES(?,'甲','1.1.1.1','','','修改物料类别','')", now);
+  sql("INSERT INTO audit(id,ts,user,ip,place,agent,act,detail) VALUES(-1,?,'甲','1.1.1.1','','x iPhone x','登录失败','老的')", now - 40 * 864e5);
+  assert.deepEqual((await get({ who: '甲', act: 'fail', dev: 'iPhone' })).map(r => r.detail), ['老的']); assert.equal((await get({ who: '甲', act: 'fail', from: now - 864e5 })).length, 0); assert.equal((await get({ who: '甲', to: now - 864e5 })).length, 1);
+  assert.equal((await get({ who: '甲', act: 'other' })).length, 100); const l = await get({ act: 'login' }); assert.ok(l.length && l.every(r => /登录/.test(r.act))); const u = await get({ act: 'user', q: '新增' }); assert.ok(u.length && u.every(r => r.act === '新增账号'));
+  for (const q of ['act=x', 'act=constructor', 'dev=x', 'from=abc', 'before=x']) assert.equal((await admin.get('/api/audit?' + q)).s, 400, q); assert.equal((await staff.get('/api/audit')).s, 403);
+});

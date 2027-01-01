@@ -9,7 +9,7 @@ const LIST = {           // 各个列表的筛选、排序、翻页
   items: { q: '', cat: '', st: '', sort: 'code', dir: 1, page: 1, per: 20 },
   count: { q: '', cat: '', sort: 'code', dir: 1, page: 1, per: 50 },
   moves: { q: '', type: '', from: '', to: '', page: 1, per: 50 },
-  audit: { page: 1, per: 20 },
+  audit: { q: '', when: '', who: '', act: '', dev: '', from: '', to: '', page: 1, per: 20 },
 };
 const M = { rows: null, more: false };          // 已经读到的出入库记录
 const C = { vals: {}, err: {}, key: newKey(), sent: false }; // 盘点填的数：vals[物料] = {v 填的, book 填的时候账面是多少}
@@ -288,6 +288,10 @@ const FILTERS = { // 每个列表有哪些筛选
     { key: 'order', t: '排序', options: [['code', '按编码'], ['name', '按名称'], ['loc', '按库位'], ['-qty', '数量从多到少'], ['qty', '数量从少到多']] }],
   count: () => [{ key: 'cat', t: '类别', options: catOptions() }, { key: 'order', t: '排序', options: [['code', '按编码'], ['name', '按名称'], ['loc', '按库位']] }],
   moves: () => [{ key: 'type', t: '类型', options: [['', '全部类型'], ...Object.entries(TYPES)] }],
+  audit: () => [{ key: 'when', t: '时间', options: [['', '全部时间'], ['1', '今天'], ['7', '最近 7 天'], ['30', '最近 30 天']] },
+    { key: 'who', t: '账号', options: [['', '全部账号'], ...(users || []).map(u => [u.name, u.name])] },
+    { key: 'act', t: '做了什么', options: [['', '全部'], ['login', '登录'], ['fail', '登录失败'], ['key', '密码和通行密钥'], ['user', '账号和权限'], ['data', '备份、导入和导出'], ['other', '别的']] },
+    { key: 'dev', t: '设备', options: [['', '全部设备'], ['iPhone', 'iPhone'], ['iPad', 'iPad'], ['Android', '安卓'], ['Windows', 'Windows'], ['Mac', 'Mac'], ['app', '桌面版'], ['none', '未记录']] }],
 };
 const orderOf = s => (s.dir < 0 ? '-' : '') + s.sort;
 function chipsOf(list) {
@@ -301,15 +305,18 @@ const ROWS = {
 };
 const countOf = list => {
   if (list === 'moves') return M.rows === null ? '' : pager('moves', LIST.moves, M.rows.length, false, M.more) || `<span>共 ${M.rows.length} 条</span>`;
+  if (list === 'audit') return audit ? pager('audit', LIST.audit, audit.length, false, auditMore) || `<span>共 ${audit.length} 条</span>` : '';
   const n = ROWS[list]().length; return pager(list, LIST[list], n) || `<span>共 ${n} ${LIST[list].unit || '种'}</span>`;
 };
+// 从哪天到哪天
+const fromTo = list => [['from', '从'], ['to', '到']].map(([k, t]) => `<div class="pf-v6-c-toolbar__item"><div class="pf-v6-c-input-group"><div class="pf-v6-c-input-group__item pf-m-box"><span class="pf-v6-c-input-group__text">${t}</span></div><div class="pf-v6-c-input-group__item"><span class="pf-v6-c-form-control"><input type="date" data-date="${k}" data-list="${list}" aria-label="${t}哪天" max="${D.today}" value="${LIST[list][k]}"></span></div></div></div>`).join('');
 const listBar = (list, find, extra) => toolbar(list, { find, q: LIST[list].q, filters: FILTERS[list](), extra, chips: chipsOf(list), count: countOf(list) });
 // 只重画列表、条件和数量，搜索框不动，打拼音时不会断
 function redraw(list) {
   if (!$('#list')) return;
   shift(() => keepFocus(() => { const c = $(`[data-chips="${list}"]`); c.innerHTML = chipsOf(list); c.hidden = !c.innerHTML; $('#list').innerHTML = TABLE[list](); $(`[data-count="${list}"]`).innerHTML = countOf(list); }));
 }
-function changed(list) { LIST[list].page = 1; if (list === 'moves') { LIST.moves.all = ''; loadMoves(); } else redraw(list); }
+function changed(list) { LIST[list].page = 1; if (list === 'moves') { LIST.moves.all = ''; loadMoves(); } else if (list === 'audit') loadAudit(); else redraw(list); }
 
 /* ---------- 表格的列 ---------- */
 const sub = i => [i.code, i.spec].filter(Boolean).join(' · ');
@@ -356,10 +363,9 @@ const VIEW = {
       + demoNote() + section(listBar('items', '搜名称、编码、规格、客户') + `<div id="list">${TABLE.items()}</div>`);
   },
   moves() {
-    const d = (k, t) => `<div class="pf-v6-c-toolbar__item"><div class="pf-v6-c-input-group"><div class="pf-v6-c-input-group__item pf-m-box"><span class="pf-v6-c-input-group__text">${t}</span></div><div class="pf-v6-c-input-group__item"><span class="pf-v6-c-form-control"><input type="date" data-date="${k}" aria-label="${t}哪天" max="${D.today}" value="${LIST.moves[k]}"></span></div></div></div>`;
     if (M.rows === null) queueMicrotask(loadMoves);
     return head(`每一笔入库、出库和盘点都在这里。${can(2) ? '记错了，点开单号可以冲销。' : ''}${updated()}`, actions([...inOut(), btn('导出表格', 'moves-csv')]))
-      + section(listBar('moves', '搜单号、物料、客户、批次', d('from', '从') + d('to', '到')) + `<div id="list">${TABLE.moves()}</div>`);
+      + section(listBar('moves', '搜单号、物料、客户、批次', fromTo('moves')) + `<div id="list">${TABLE.moves()}</div>`);
   },
   count() {
     if (!active().length) return head(updated(), '') + firstUse();
@@ -394,8 +400,8 @@ const VIEW = {
     return head(`${D.cats.length} 个类别，用来给物料分组和筛选。`, actions([btn('新增类别', 'cat-new', { kind: 'primary' })])) + section(table('物料类别', [{ t: '类别', c: c => esc(c) }, { t: '物料', c: c => (n(c) ? `<a href="#items" data-act="jump" data-cat="${esc(c)}">${n(c)} 种</a>` : '还没有') }, { say: '操作', c: c => btn('删除', 'cat-del', { kind: 'link inline danger', data: { cat: c } }) }], D.cats));
   },
   audit() {
-    if (!audit) queueMicrotask(loadAudit);
-    return head('登录、改密码、改账号、下载备份这些事都记在这里。', '') + section(`${toolbar('audit', { mod: 'pf-m-no-padding', find: '搜账号、事情、网络地址、iPhone', q: auditQ })}<div id="list">${TABLE.audit()}</div>`);
+    if (!audit) queueMicrotask(loadAudit); if (!users) queueMicrotask(loadUsers);
+    return head('登录、改密码、改账号、下载备份这些事都记在这里。', '') + section(listBar('audit', '搜账号、事情、网络地址', fromTo('audit')) + `<div id="list">${TABLE.audit()}</div>`);
   },
 };
 const TABLE = {
@@ -414,7 +420,7 @@ const TABLE = {
       + (M.rows ? pager('moves', s, M.rows.length, true, M.more) + (M.near ? `<p>只搜了最近 3000 条记录。${btn('搜更早的', 'moves-all', { kind: 'link inline' })}</p>` : '') : '');
   },
   audit() {
-    return table('安全记录', [{ t: '时间', c: a => stamp(a.ts) }, { t: '账号', c: a => esc(a.user) }, { t: '做了什么', c: a => esc(a.act) }, { t: '说明', c: a => esc(a.detail) }, { t: '网络地址', c: a => esc(a.place && a.place !== 'XX' ? `${a.ip}（${place(a.place)}）` : a.ip) }, { t: '设备', tip: AGENT_TIP, c: a => (a.agent ? esc(deviceOf(a.agent)) : a.ip ? '未记录' : '') }], audit && slice(audit, LIST.audit), { none: empty(auditQ ? '没有找到' : '还没有记录', '', '', { size: 'pf-m-sm' }) })
+    return table('安全记录', [{ t: '时间', c: a => stamp(a.ts) }, { t: '账号', c: a => esc(a.user) }, { t: '做了什么', c: a => esc(a.act) }, { t: '说明', c: a => esc(a.detail) }, { t: '网络地址', c: a => esc(a.place && a.place !== 'XX' ? `${a.ip}（${place(a.place)}）` : a.ip) }, { t: '设备', tip: AGENT_TIP, c: a => (a.agent ? esc(deviceOf(a.agent)) : a.ip ? '未记录' : '') }], audit && slice(audit, LIST.audit), { none: empty(chipsOf('audit') ? '没有找到' : '还没有记录', '', '', { size: 'pf-m-sm' }) })
       + (audit ? pager('audit', LIST.audit, audit.length, true) + (auditMore ? btn('再看更早的', 'audit-more', { kind: 'link' }) : '') : '');
   },
 };
@@ -433,13 +439,19 @@ async function loadMoves(more) {
 const fetchInto = (url, set, name) => async () => { try { set(await call(url)); if (page === name && D) draw(); } catch (e) { if (D) { set({ users: [], rows: [] }); toast('danger', e.message); if (page === name) draw(); } } };
 const loadMine = fetchInto('/api/me', r => { mine = r.id ? r : {}; }, 'me');
 const loadUsers = fetchInto('/api/users', r => { users = r.users; }, 'users');
-let auditQ = '', auditMore = false;
+let auditMore = false;
 const place = c => { try { return new Intl.DisplayNames('zh-CN', { type: 'region' }).of(c); } catch { return c; } };
-async function loadAudit(more) {
-  const q = auditQ, had = more === true ? audit : [];
-  try { const r = await call(`/api/audit?q=${encodeURIComponent(q)}${had.length ? '&before=' + had.at(-1).id : ''}`); if (q !== auditQ || !D) return; audit = [...had, ...r.rows]; auditMore = r.more; } catch (e) { if (!D) return; audit ??= []; toast('danger', e.message); }
-  const box = page === 'audit' && $('#list'); if (box) box.innerHTML = TABLE.audit(); // 只换表格，搜索框里的光标不丢
+function auditQuery() {
+  const s = LIST.audit, p = new URLSearchParams(), day = (d, n = 0) => { const x = new Date(d + 'T00:00'); x.setDate(x.getDate() + n); return x.getTime(); }, now = new Date(); now.setHours(0, 0, 0, 0);
+  if (s.when) { now.setDate(now.getDate() - s.when + 1); p.set('from', now.getTime()); } if (s.from) p.set('from', day(s.from)); if (s.to) p.set('to', day(s.to, 1)); // 哪天算哪天，按看的人自己的时区
+  for (const k of ['q', 'who', 'act', 'dev']) if (s[k].trim()) p.set(k, s[k].trim()); return p;
 }
+async function loadAudit(more) {
+  const n = ++loadAudit.n, p = auditQuery(), had = more === true ? audit : []; if (had.length) p.set('before', had.at(-1).id); else if (audit) $('#list table')?.setAttribute('aria-busy', 'true');
+  try { const r = await call('/api/audit?' + p); if (n !== loadAudit.n || !D) return; audit = [...had, ...r.rows]; auditMore = r.more; } catch (e) { if (!D || n !== loadAudit.n) return; audit ??= []; toast('danger', e.message); }
+  if (page === 'audit') redraw('audit');
+}
+loadAudit.n = 0;
 
 /* ---------- 物料 ---------- */
 const DONE = (L, text) => { L.dirty = false; close(L); if (text) toast('success', text); };
@@ -752,7 +764,7 @@ const ACT = {
     location.hash = to;
   },
   sort(b) { const s = LIST[b.dataset.list], k = b.dataset.key; s.dir = s.sort === k ? -s.dir : 1; s.sort = k; changed(b.dataset.list); },
-  filter(b) { const { list, key, v } = b.dataset, s = LIST[list]; if (key === 'order') { s.dir = v[0] === '-' ? -1 : 1; s.sort = v.replace('-', ''); } else s[key] = v; changed(list); },
+  filter(b) { const { list, key, v } = b.dataset, s = LIST[list]; if (key === 'order') { s.dir = v[0] === '-' ? -1 : 1; s.sort = v.replace('-', ''); } else s[key] = v; if (key === 'when' && v) { s.from = s.to = ''; $$('[data-date]').forEach(i => { i.value = ''; }); } changed(list); },
   unfilter(b) { const { list, key } = b.dataset, s = LIST[list]; if (key === 'date') { s.from = s.to = ''; $$('[data-date]').forEach(i => { i.value = ''; }); } else s[key] = ''; changed(list); },
   clear(b) { clearList(b.dataset.list); const i = $(`[data-find="${b.dataset.list}"]`); i.value = ''; findUi(i); $$('[data-date]').forEach(x => { x.value = ''; }); changed(b.dataset.list); if (wideBar.matches) i.focus(); },
   'find-clear'(b) { const i = $(`[data-find="${b.dataset.list}"]`); i.value = ''; i.focus(); find(i); },
@@ -808,10 +820,10 @@ function restoreBox(code) {
   }, { kind: 'warning' });
 }
 const closeIf = b => { const L = top1(); if (L && L.el.contains(b)) close(L); };
-const clearList = list => Object.assign(LIST[list], { q: '', page: 1 }, list === 'moves' ? { type: '', from: '', to: '' } : LIST[list].reset || { cat: '' }, list === 'items' ? { st: '' } : {});
+const clearList = list => Object.assign(LIST[list], { q: '', page: 1 }, list === 'moves' ? { type: '', from: '', to: '' } : list === 'audit' ? { when: '', who: '', act: '', dev: '', from: '', to: '' } : LIST[list].reset || { cat: '' }, list === 'items' ? { st: '' } : {});
 async function turnPage(list, n) {
   const s = LIST[list]; if (list === 'moves') while (M.more && M.rows.length < n * s.per) { const had = M.rows.length; await loadMoves(true); if (M.rows.length === had) break; }
-  s.page = n; if (list === 'audit') draw(); else redraw(list);
+  s.page = n; redraw(list);
   if ($('#list').getBoundingClientRect().top < $('#main').getBoundingClientRect().top) $('#list').scrollIntoView(); // 从下面翻页的，回到表头开始看
 }
 // 关弹窗前，填过东西就先问一声
@@ -842,8 +854,7 @@ const findUi = el => { $('.pf-v6-c-text-input-group__utilities', el.closest('.pf
 function find(el) {
   const list = el.dataset.find; findUi(el);
   if (list === 'pick') { const W = top1().W; W.q = el.value; $('#pick').innerHTML = pickList(W); return; }
-  if (list === 'audit') { auditQ = el.value.trim(); clearTimeout(timer); timer = setTimeout(loadAudit, 500); return; }
-  LIST[list].q = el.value; clearTimeout(timer); if (list === 'moves') timer = setTimeout(() => changed(list), 600); else changed(list);
+  LIST[list].q = el.value; clearTimeout(timer); if (list === 'moves' || list === 'audit') timer = setTimeout(() => changed(list), 600); else changed(list);
 }
 document.addEventListener('compositionstart', () => { composing = true; });
 document.addEventListener('compositionend', e => { composing = false; if (e.target.matches('[data-find]')) find(e.target); });
@@ -863,7 +874,7 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('change', e => {
   const t = e.target, d = t.dataset;
-  if (d.date) { LIST.moves[d.date] = t.value; changed('moves'); }
+  if (d.date) { const s = LIST[d.list]; s[d.date] = t.value; if (t.value && s.when) s.when = ''; changed(d.list); }
   else if (d.page) turnPage(d.page, Math.min(Math.max(1, Math.round(Number(t.value)) || 1), Number(t.max)));
   else if (d.file) readFile(t).catch(() => toast('danger', '这个文件读不了'));
   else if (d.qty && t.value.trim() && top1()?.W) { const W = top1().W, msg = qtyError(W, item(d.qty), t.value); if (msg) setError(t, msg); }
@@ -883,7 +894,7 @@ function route() {
     if (layers.some(l => l.dirty || l.busy)) { history.pushState(null, '', '#' + page + (subId ? '/' + subId : '')); tryClose(); return; }
     closeAll();
   }
-  if (to === page && id === subId) return; page = to; subId = id; if (to === 'moves') M.rows = null; if (to === 'users') users = null; if (to === 'audit') { audit = null; auditQ = ''; }
+  if (to === page && id === subId) return; page = to; subId = id; if (to === 'moves') M.rows = null; if (to === 'users') users = null; if (to === 'audit') { audit = null; clearList('audit'); }
   const at = PAGES.flatMap(p => p[1]).findIndex(p => p[0] === page) + (subId ? .5 : 0), dir = at >= (route.at ?? at) ? 1 : -1; route.at = at; turnTo($('#main'), dir, () => { draw(); $('#main').scrollTop = 0; }); $('#main').focus({ preventScroll: true });
 }
 phone.addEventListener('change', () => { if (D && page === 'items') draw(); }); addEventListener('hashchange', route); addEventListener('popstate', () => { if (!D) start(); });

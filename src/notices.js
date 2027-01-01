@@ -9,7 +9,7 @@ const NEED = { items: 'stock', moves: 'stock', count: 'stock', me: 'stock', orde
 const LEVELS = ['danger', 'warning', 'info'], MAX = 60; // 每个模块最多给这么多条
 // 安全方面的也能从自己的列表里删，但要记进安全记录，免得别人登录以后把提醒悄悄删掉。恢复码那条没办好的话，7 天后再提醒
 const SAFE = { code: '密码泄露', new: '新设备登录', key: '加通行密钥', recover: '用恢复码重设密码', rewrap: '换主密钥', company: '公司资料被改', recovery: '换恢复码' };
-const safe = id => SAFE[/^(?:alert:)?([a-z]+)/.exec(id)?.[1]] && /^(alert:|recovery$)/.test(id) ? SAFE[/^(?:alert:)?([a-z]+)/.exec(id)[1]] : '', WEEK = 7 * 864e5;
+const safe = id => { const k = id === 'recovery' ? id : /^alert:([a-z]+)/.exec(id)?.[1]; return k && Object.hasOwn(SAFE, k) ? SAFE[k] : ''; }, WEEK = 7 * 864e5;
 const cut = (v, n) => String(v ?? '').slice(0, n);
 
 export async function collect({ d, me, env, modules }) {
@@ -30,7 +30,7 @@ export async function collect({ d, me, env, modules }) {
 export const routes = {
   'GET /api/notices': ['stock', async c => {
     const { d, me } = c, [{ rows, failed }, marks] = await Promise.all([collect(c), d.all('SELECT id, gone, ts FROM notice_read WHERE user=?', me.id)]);
-    const read = new Set(marks.map(r => r.id)), gone = new Set(marks.filter(r => r.gone && !(r.id === 'recovery' && r.ts < Date.now() - WEEK)).map(r => r.id)), now = new Set(rows.map(r => r.id)), old = marks.filter(r => !now.has(r.id)).map(r => r.id);
+    const back = r => r.gone && r.id === 'recovery' && r.ts < Date.now() - WEEK, read = new Set(marks.filter(r => !back(r)).map(r => r.id)), gone = new Set(marks.filter(r => r.gone && !back(r)).map(r => r.id)), now = new Set(rows.map(r => r.id)), old = marks.filter(r => !now.has(r.id)).map(r => r.id);
     // 事情已经过去的，已读标记也清掉，以后再出现就算新的。有模块没读出来时先不清
     if (old.length && !failed) await d.run('DELETE FROM notice_read WHERE user=? AND id IN (SELECT value FROM json_each(?))', me.id, JSON.stringify(old));
     return { rows: rows.filter(r => !gone.has(r.id)).map(r => ({ ...r, read: read.has(r.id) })), failed };

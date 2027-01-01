@@ -11,7 +11,7 @@ const AGENT_TIP = '按浏览器自己报的名字认的，可以作假，只当�
 function deviceOf(ua) {
   const ver = re => { const v = re.exec(ua)?.[1]; return v ? ' ' + v.replace('_', '.') : ''; };
   const os = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? (/Mobile/.test(ua) ? '安卓手机' : '安卓平板') + ver(/Android (\d+)/) : /Windows/.test(ua) ? 'Windows 电脑' : /Mac OS/.test(ua) ? 'Mac 电脑' : /Linux/.test(ua) ? 'Linux 电脑' : '';
-  const app = /MicroMessenger/.test(ua) ? '微信' : /Edg(A|iOS)?\//.test(ua) ? 'Edge' + ver(/Edg(?:A|iOS)?\/(\d+)/) : /Firefox\/|FxiOS/.test(ua) ? 'Firefox' + ver(/(?:Firefox|FxiOS)\/(\d+)/) : /Chrome\/|CriOS/.test(ua) ? 'Chrome' + ver(/(?:Chrome|CriOS)\/(\d+)/) : /Safari\//.test(ua) ? 'Safari' + ver(/Version\/([\d.]+)/) : '';
+  const app = /BaodejidianWrapper\//.test(ua) ? '桌面版' : /MicroMessenger/.test(ua) ? '微信' : /Edg(A|iOS)?\//.test(ua) ? 'Edge' + ver(/Edg(?:A|iOS)?\/(\d+)/) : /Firefox\/|FxiOS/.test(ua) ? 'Firefox' + ver(/(?:Firefox|FxiOS)\/(\d+)/) : /Chrome\/|CriOS/.test(ua) ? 'Chrome' + ver(/(?:Chrome|CriOS)\/(\d+)/) : /Safari\//.test(ua) ? 'Safari' + ver(/Version\/([\d.]+)/) : '';
   return [os, app].filter(Boolean).join('，') || '不知道是什么设备';
 }
 // 打开页面时查一次自己的 IPv4 和 IPv6（icanhazip 是 Cloudflare 办的，只回一个地址）。查不到就算了，不影响用
