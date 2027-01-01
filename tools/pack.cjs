@@ -54,8 +54,8 @@ const NOTICE = `/*!
 (async () => {
   const pf = files.map(f => fs.readFileSync(path.join(PF, f), 'utf8')).join('\n')
     .replace(/@import[^;]+;/g, '').replace(/@font-face\s*{[^}]*}/g, ''); // 字体用 public/fonts 里的，在 app.css 里引
-  // app.css 也用到一些变量，跟着一起扫，切开后只留 PatternFly 的部分
-  const raw = pf + '\n.zz-keep{}\n' + fs.readFileSync(path.join(PUB, 'app.css'), 'utf8');
+  // app.css、motion.css 也用到一些变量，跟着一起扫，切开后只留 PatternFly 的部分
+  const raw = pf + '\n.zz-keep{}\n' + ['app.css', 'motion.css'].map(f => fs.readFileSync(path.join(PUB, f), 'utf8')).join('\n');
   const content = fs.readdirSync(PUB).filter(f => /\.(html|js)$/.test(f)).map(f => path.join(PUB, f));
   const [out] = await new PurgeCSS().purge({
     content, css: [{ raw }], variables: true, keyframes: true,

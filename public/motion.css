@@ -1,0 +1,48 @@
+/* SPDX-License-Identifier: GPL-2.0-only
+   动画：时长和快慢用 PatternFly 的动画变量。只动透明度和位置，这两样由显卡画，手机上不卡
+   出现时先快后慢，离开更短。离开的那一份由 ui.js 的 leave() 加上 out，播完再删 */
+:root { --in: var(--pf-t--global--motion--duration--lg) var(--pf-t--global--motion--timing-function--decelerate); --out: var(--pf-t--global--motion--duration--md) var(--pf-t--global--motion--timing-function--accelerate); }
+/* 触屏：手指一点马上动起来，再慢慢停住；点的时候不闪灰块 */
+@media (hover: none) and (pointer: coarse) {
+  :root { --in: 380ms cubic-bezier(.32, .72, 0, 1); --out: 240ms cubic-bezier(.32, .72, 0, 1); -webkit-tap-highlight-color: transparent; }
+  a, button { touch-action: manipulation; }
+}
+@keyframes show { from { opacity: 0; } }
+@keyframes hide { to { opacity: 0; } }
+@keyframes rise { from { opacity: 0; translate: 0 var(--far, 12px); } }
+@keyframes sink { to { opacity: 0; translate: 0 var(--far, 12px); } }
+@keyframes drop { from { opacity: 0; translate: 0 var(--way, -6px); } }
+@keyframes slide { from { opacity: 0; translate: 48px 0; } }
+
+/* 弹窗 */
+.pf-v6-c-backdrop { animation: show var(--in); }
+.pf-v6-c-backdrop .pf-v6-c-modal-box { animation: rise var(--in); }
+.pf-v6-c-backdrop.out { animation: hide var(--out) forwards; pointer-events: none; }
+.pf-v6-c-backdrop.out .pf-v6-c-modal-box { animation: sink var(--out) forwards; }
+/* 一个弹窗接着另一个：背后的灰色不再闪一次 */
+.pf-v6-c-backdrop.next { animation: none; }
+@media (max-width: 47.99rem) { .pf-v6-c-backdrop { --far: 32px; } }
+
+/* 菜单、说明：从按钮那一边出来 */
+.menu-pop { animation: drop var(--pf-t--global--motion--duration--md) var(--pf-t--global--motion--timing-function--decelerate); }
+.menu-pop.up { --way: 6px; }
+.menu-pop.out { animation: hide var(--pf-t--global--motion--duration--sm) linear forwards; pointer-events: none; }
+.tip { position: fixed; z-index: var(--pf-t--global--z-index--2xl); pointer-events: none; animation: show var(--pf-t--global--motion--duration--sm) linear; }
+
+/* 提醒：电脑上从右边进来，手机上从上面下来 */
+#toasts > li { animation: slide var(--in); }
+#toasts > li.out { animation: hide var(--out) forwards; pointer-events: none; }
+@media (max-width: 47.99rem) { #toasts > li { animation-name: drop; --way: -24px; } }
+
+/* 换页：内容轻轻浮上来，菜单和页脚不动 */
+#main.turn > :not(.foot, .pf-m-sticky-bottom) { animation: rise var(--in); --far: 8px; }
+/* 切深浅色：整页淡过去 */
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: var(--pf-t--global--motion--duration--lg); }
+
+/* 系统里选了“减少动态效果”的，只留很短的淡入 */
+@media (prefers-reduced-motion: reduce) {
+  .pf-v6-c-backdrop, .menu-pop, #toasts > li { animation: show 80ms linear; }
+  .pf-v6-c-backdrop .pf-v6-c-modal-box, #main.turn > * { animation: none !important; }
+  ::view-transition-old(root), ::view-transition-new(root) { animation: none; }
+}
+@media print { .tip { display: none; } }

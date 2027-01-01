@@ -27,6 +27,7 @@ const newId = () => 'id' + ++uid;
 const CIRCLE = 'M16 1C7.729 1 1 7.729 1 16s6.729 15 15 15 15-6.729 15-15S24.271 1 16 1Z';
 const SORTED = 'M30 16a1 1 0 0 1-1 1H15a1 1 0 0 1 0-2h14a1 1 0 0 1 1 1Zm-5 5H15a1 1 0 1 0 0 2h10a1 1 0 1 0 0-2Zm-4 6h-6a1 1 0 1 0 0 2h6a1 1 0 1 0 0-2Zm-6-17a.999.999 0 0 0 .707-1.707l-5.646-5.646a1.501 1.501 0 0 0-2.121 0L2.294 8.293a.999.999 0 1 0 1.414 1.414l4.293-4.293V29a1 1 0 1 0 2 0V5.414l4.293 4.293a.997.997 0 0 0 .707.293Z';
 const ICON = {
+  help: ['0 0 32 32', 'M16 1C7.729 1 1 7.729 1 16s6.729 15 15 15 15-6.729 15-15S24.271 1 16 1Zm0 28C8.832 29 3 23.168 3 16S8.832 3 16 3s13 5.832 13 13-5.832 13-13 13Zm5-17a5.008 5.008 0 0 1-4 4.899V19a1 1 0 0 1-2 0v-3a1 1 0 0 1 1-1c1.654 0 3-1.346 3-3s-1.346-3-3-3-3 1.346-3 3a1 1 0 0 1-2 0c0-2.757 2.243-5 5-5s5 2.243 5 5Zm-3.25 12a1.75 1.75 0 1 1-3.501-.001A1.75 1.75 0 0 1 17.75 24Z'],
   close: ['0 0 20 20', 'M17.8 16.2 11.59 10l6.21-6.21c.42-.46.39-1.17-.07-1.59-.43-.4-1.09-.4-1.52 0l-6.2 6.2-6.22-6.19c-.44-.44-1.15-.44-1.59 0-.44.44-.44 1.15 0 1.59l6.2 6.21-6.2 6.2c-.42.46-.39 1.17.07 1.59.43.4 1.09.4 1.52 0L10 11.59l6.2 6.2c.44.44 1.15.44 1.59 0 .44-.45.44-1.16 0-1.6Z'],
   toggle: ['0 0 20 20', 'M18.71 5.29a.996.996 0 0 0-1.41 0l-7.29 7.29-7.3-7.29a.987.987 0 0 0-1.41-.02.987.987 0 0 0-.02 1.41l.02.02 7.65 7.65c.29.29.68.44 1.06.44s.77-.15 1.06-.44l7.65-7.65a.996.996 0 0 0 0-1.41Z'],
   dash: ['0 0 32 32', 'M29 17H3a1 1 0 0 1 0-2h26a1 1 0 0 1 0 2Z'],
@@ -85,14 +86,14 @@ const alertBox = (kind, title, html = '', acts = '') => `<div class="pf-v6-c-ale
 function toast(kind, text, say = SAY[kind]) {
   const li = document.createElement('li'); li.className = 'pf-v6-c-alert-group__item';
   li.innerHTML = `<div class="pf-v6-c-alert pf-m-${kind}"><div class="pf-v6-c-alert__icon">${icon(kind)}</div><p class="pf-v6-c-alert__title"><span class="pf-v6-screen-reader">${say}</span>${esc(text)}</p><div class="pf-v6-c-alert__action">${iconBtn('close', '', '关掉提醒')}</div></div>`;
-  $('button', li).onclick = () => li.remove();
-  $('#toasts').append(li); setTimeout(() => li.remove(), kind === 'success' ? 6000 : 12000);
+  $('button', li).onclick = () => leave(li);
+  $('#toasts').append(li); setTimeout(() => leave(li), kind === 'success' ? 6000 : 12000);
 }
 // 一直留着、带按钮的提醒，只能自己关
 function stay(id, text, actions) {
   const li = document.createElement('li'); li.className = 'pf-v6-c-alert-group__item'; li.id = id;
   li.innerHTML = `<div class="pf-v6-c-alert pf-m-info"><div class="pf-v6-c-alert__icon">${icon('info')}</div><p class="pf-v6-c-alert__title"><span class="pf-v6-screen-reader">${SAY.info}</span>${esc(text)}</p><div class="pf-v6-c-alert__action">${iconBtn('close', '', '关掉提醒')}</div><div class="pf-v6-c-alert__action-group">${actions}</div></div>`;
-  $('button', li).onclick = () => li.remove();
+  $('button', li).onclick = () => leave(li);
   $('#toasts').append(li);
 }
 const small = html => `<div class="pf-v6-u-font-size-sm pf-v6-u-text-color-subtle">${html}</div>`;
@@ -184,10 +185,12 @@ function validate(form, extra) {
 /* ---------- 表格 ----------
    cols: { t 标题, c 单元格函数, sort 排序名, mod 样式 }；o：list 列表名，state 排序状态，grid 几时变卡片，row 行属性 */
 function table(name, cols, rows, o = {}) {
+  // tip：标题旁边加一个问号，说明这一栏是什么
+  const help = (c, html) => (c.tip ? `<div class="pf-v6-c-table__column-help">${html}<span class="pf-v6-c-table__column-help-action">${tipMark(c.tip)}</span></div>` : html);
   const th = c => {
-    if (!c.sort) return `<th class="pf-v6-c-table__th ${c.mod || ''}" role="columnheader" scope="col">${c.t ? esc(c.t) : `<span class="pf-v6-screen-reader">${esc(c.say)}</span>`}</th>`;
+    if (!c.sort) return `<th class="pf-v6-c-table__th ${c.tip ? 'pf-m-help' : ''} ${c.mod || ''}" role="columnheader" scope="col">${c.t ? help(c, c.tip ? `<span class="pf-v6-c-table__text">${esc(c.t)}</span>` : esc(c.t)) : `<span class="pf-v6-screen-reader">${esc(c.say)}</span>`}</th>`;
     const on = o.state.sort === c.sort, asc = o.state.dir > 0;
-    return `<th class="pf-v6-c-table__th pf-v6-c-table__sort ${on ? 'pf-m-selected' : ''} ${c.mod || ''}" role="columnheader" aria-sort="${on ? (asc ? 'ascending' : 'descending') : 'none'}" scope="col"><button type="button" class="pf-v6-c-table__button" data-act="sort" data-list="${o.list}" data-key="${c.sort}"><span class="pf-v6-c-table__button-content"><span class="pf-v6-c-table__text">${esc(c.t)}</span><span class="pf-v6-c-table__sort-indicator">${icon(on ? (asc ? 'up' : 'down') : 'unsorted')}</span></span></button></th>`;
+    return `<th class="pf-v6-c-table__th pf-v6-c-table__sort ${c.tip ? 'pf-m-help' : ''} ${on ? 'pf-m-selected' : ''} ${c.mod || ''}" role="columnheader" aria-sort="${on ? (asc ? 'ascending' : 'descending') : 'none'}" scope="col">${help(c, `<button type="button" class="pf-v6-c-table__button" data-act="sort" data-list="${o.list}" data-key="${c.sort}"><span class="pf-v6-c-table__button-content"><span class="pf-v6-c-table__text">${esc(c.t)}</span><span class="pf-v6-c-table__sort-indicator">${icon(on ? (asc ? 'up' : 'down') : 'unsorted')}</span></span></button>`)}</th>`;
   };
   const td = (c, r) => `<td class="pf-v6-c-table__td ${c.td || c.mod || ''}" role="cell"${c.t ? ` data-label="${esc(c.t)}"` : ''}><div>${c.c(r)}</div></td>`;
   const body = rows === null
@@ -257,11 +260,11 @@ function openMenu(toggle, items, select) {
   const w = el.offsetWidth, h = el.scrollHeight, below = H - r.bottom - gap - 8, above = r.top - gap - 8, up = h > below && above > below;
   el.style.maxHeight = Math.max(120, up ? above : below) + 'px';
   el.style.left = Math.max(8, Math.min(r.left + w > W - 8 ? r.right - w : r.left, W - w - 8)) + 'px';
-  el.style.top = (up ? r.top - gap - Math.min(h, above) : r.bottom + gap) + 'px';
+  el.classList.toggle('up', up); el.style.top = (up ? r.top - gap - Math.min(h, above) : r.bottom + gap) + 'px';
   ($('.pf-m-selected', el) || $('button:enabled', el))?.focus({ preventScroll: true });
 }
 function closeMenu(focus) {
-  if (!popup) return; const { el, toggle } = popup; popup = null; el.remove();
+  if (!popup) return; const { el, toggle } = popup; popup = null; leave(el);
   toggle.classList.remove('pf-m-expanded'); toggle.setAttribute('aria-expanded', 'false'); if (focus && toggle.isConnected) toggle.focus();
 }
 document.addEventListener('keydown', e => {
@@ -277,15 +280,23 @@ document.addEventListener('scroll', () => { if (popup && Math.abs(popup.toggle.g
 
 /* ---------- 弹窗 ---------- */
 const layers = [];
+// 先播完离开的动画再删。这时它已经不算数了：点不到，也不会和新开的撞编号
+function leave(el) {
+  if (!el.isConnected || el.classList.contains('out')) return; el.inert = true; el.classList.add('out');
+  for (const x of $$('[id], [data-act], [data-find], [data-qty], [data-batch], [name]', el)) for (const a of ['id', 'data-act', 'data-find', 'data-qty', 'data-batch', 'name']) x.removeAttribute(a);
+  for (const x of [el, ...$$('[role="dialog"]', el)]) x.removeAttribute('role');
+  const end = () => el.remove(); el.addEventListener('animationend', e => { if (e.target === el) end(); }); setTimeout(end, 500);
+}
 function openLayer(html, o = {}) {
   closeMenu(); const el = document.createElement('div'); el.className = 'pf-v6-c-backdrop'; el.innerHTML = `<div class="pf-v6-l-bullseye">${html}</div>`;
+  const old = $$('.pf-v6-c-backdrop.out'); if (old.length || layers.length) el.classList.add('next'); old.forEach(x => x.remove());
   const back = document.activeElement; [$('#app'), ...layers.map(l => l.el)].forEach(x => { x.inert = true; });
   document.body.append(el); document.body.classList.add('pf-v6-c-backdrop__open');
   const L = { el, back, dirty: false, busy: false, ...o }; layers.push(L);
   ($('[autofocus]', el) || $('form input:not([type=file]), form select, form textarea', el) || $('footer button', el) || $('button', el))?.focus(); return L;
 }
 function close(L = layers.at(-1)) {
-  if (!L || !layers.includes(L)) return; L.el.remove(); layers.splice(layers.indexOf(L), 1);
+  if (!L || !layers.includes(L)) return; leave(L.el); layers.splice(layers.indexOf(L), 1);
   (layers.at(-1)?.el || $('#app')).inert = false; if (!layers.length) document.body.classList.remove('pf-v6-c-backdrop__open');
   if (L.back?.isConnected) L.back.focus(); L.onclose?.();
 }
