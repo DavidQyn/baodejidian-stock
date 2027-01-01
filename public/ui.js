@@ -240,13 +240,16 @@ document.addEventListener('pointerdown', e => { if (!e.target.closest('.menu-pop
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !popup && !layers.length) shutFilters(); });
 
 /* ---------- 弹出菜单 ----------
-   items: { t 文字, act, data, on 已选中, sub 说明, danger, off } 或 '-'；select 表示单选列表 */
+   items 是一段 HTML 时，点里面的按钮不收起来；否则是列表：{ t 文字, act, data, on 已选中, sub 说明, danger, off } 或 '-'；select 表示单选列表 */
+// 一排按钮里选一个。list：{ t 文字, on 已选中, act, data }
+const toggles = (list, attrs = '') => `<div class="pf-v6-c-toggle-group" role="group" ${attrs}>${list.map(x => `<div class="pf-v6-c-toggle-group__item"><button class="pf-v6-c-toggle-group__button ${x.on ? 'pf-m-selected' : ''}" type="button" aria-pressed="${!!x.on}" data-act="${x.act}"${data(x.data)}><span class="pf-v6-c-toggle-group__text">${esc(x.t)}</span></button></div>`).join('')}</div>`;
 let popup = null;
 function openMenu(toggle, items, select) {
   closeMenu(); const el = document.createElement('div'); el.className = 'pf-v6-c-menu menu-pop';
-  el.innerHTML = `<div class="pf-v6-c-menu__content"><ul class="pf-v6-c-menu__list" role="${select ? 'listbox' : 'menu'}">${items.filter(Boolean).map(m => (m === '-' ? '<li class="pf-v6-c-divider" role="separator"></li>'
+  const html = typeof items === 'string';
+  el.innerHTML = html ? items : `<div class="pf-v6-c-menu__content"><ul class="pf-v6-c-menu__list" role="${select ? 'listbox' : 'menu'}">${items.filter(Boolean).map(m => (m === '-' ? '<li class="pf-v6-c-divider" role="separator"></li>'
     : `<li class="pf-v6-c-menu__list-item ${m.danger ? 'pf-m-danger' : ''} ${m.off ? 'pf-m-disabled' : ''}" role="none"><button class="pf-v6-c-menu__item ${m.on ? 'pf-m-selected' : ''}" type="button" role="${select ? 'option' : 'menuitem'}" ${select ? `aria-selected="${!!m.on}"` : ''} tabindex="-1" data-act="${m.act}"${data(m.data)} ${m.off ? 'disabled' : ''}><span class="pf-v6-c-menu__item-main"><span class="pf-v6-c-menu__item-text">${esc(m.t)}</span>${m.on ? `<span class="pf-v6-c-menu__item-select-icon">${icon('check')}</span>` : ''}</span>${m.sub ? `<span class="pf-v6-c-menu__item-description">${esc(m.sub)}</span>` : ''}</button></li>`)).join('')}</ul></div>`;
-  document.body.append(el); popup = { el, toggle, top: toggle.getBoundingClientRect().top }; toggle.classList.add('pf-m-expanded'); toggle.setAttribute('aria-expanded', 'true');
+  document.body.append(el); popup = { el, toggle, stay: html, top: toggle.getBoundingClientRect().top }; toggle.classList.add('pf-m-expanded'); toggle.setAttribute('aria-expanded', 'true');
   // 靠着按钮放；右边、下边放不下就换边
   const r = toggle.getBoundingClientRect(), gap = 4, W = document.documentElement.clientWidth, H = innerHeight;
   el.style.minWidth = Math.min(r.width, W - 16) + 'px'; el.style.maxWidth = W - 16 + 'px';
@@ -262,7 +265,7 @@ function closeMenu(focus) {
 }
 document.addEventListener('keydown', e => {
   if (!popup) return; const all = $$('button:enabled', popup.el), i = all.indexOf(document.activeElement);
-  const to = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: all.length - 1 }[e.key];
+  const to = { ArrowDown: i + 1, ArrowUp: i - 1, ...(popup.stay && { ArrowRight: i + 1, ArrowLeft: i - 1 }), Home: 0, End: all.length - 1 }[e.key];
   if (to !== undefined) { e.preventDefault(); all[(to + all.length) % all.length]?.focus(); }
   else if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); closeMenu(true); }
   else if (e.key === 'Tab') closeMenu(true);

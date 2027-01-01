@@ -15,7 +15,7 @@ const COMPONENTS = [
   'Label/label', 'Label/label-group', 'List/list', 'Login/login', 'Masthead/masthead', 'Menu/menu', 'MenuToggle/menu-toggle',
   'ModalBox/modal-box', 'MultipleFileUpload/multiple-file-upload', 'Nav/nav', 'NotificationDrawer/notification-drawer', 'Page/page', 'Pagination/pagination', 'Progress/progress', 'ProgressStepper/progress-stepper', 'Radio/radio', 'Skeleton/skeleton',
   'SkipToContent/skip-to-content', 'Spinner/spinner', 'Switch/switch', 'Table/table', 'Table/table-grid', 'Tabs/tabs', 'TabContent/tab-content', 'TextInputGroup/text-input-group',
-  'Title/title', 'Toolbar/toolbar', 'Tooltip/tooltip', 'Wizard/wizard',
+  'Title/title', 'ToggleGroup/toggle-group', 'Toolbar/toolbar', 'Tooltip/tooltip', 'Wizard/wizard',
 ];
 const LAYOUTS = ['Bullseye/bullseye', 'Flex/flex', 'Gallery/gallery', 'Grid/grid', 'Stack/stack'];
 const files = [

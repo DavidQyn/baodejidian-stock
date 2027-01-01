@@ -238,7 +238,7 @@ function shell() {
   const H = B + '--hamburger-icon', name = esc(D.me.name);
   $('#app').innerHTML = `<div class="pf-v6-c-page"><div class="pf-v6-c-skip-to-content"><a class="${B} pf-m-primary" href="#main" data-act="skip"><span class="${B}__text">跳到正文</span></a></div>
     <header class="pf-v6-c-masthead"><div class="pf-v6-c-masthead__main"><span class="pf-v6-c-masthead__toggle"><button class="${B} pf-m-hamburger pf-m-plain" type="button" data-act="menu" aria-label="菜单" aria-expanded="false"><span class="${B}__icon"><svg viewBox="0 0 10 10" class="${H} pf-v6-svg" width="1em" height="1em" aria-hidden="true"><path class="${H}--top" d="M1,1 L9,1"/><path class="${H}--middle" d="M1,5 L9,5"/><path class="${H}--arrow" d="M1,5 L1,5 L1,5"/><path class="${H}--bottom" d="M9,9 L1,9"/></svg></span></button></span><div class="pf-v6-c-masthead__brand pf-v6-u-align-items-center"><a class="pf-v6-c-masthead__logo brand" href="#home">${brand('lg')}</a></div></div>
-    <div class="pf-v6-c-masthead__content"><div class="pf-v6-c-toolbar pf-m-static"><div class="pf-v6-c-toolbar__content"><div class="pf-v6-c-toolbar__content-section pf-m-align-items-center"><div class="pf-v6-c-toolbar__item pf-m-align-end" data-bell>${bell()}</div><div class="pf-v6-c-toolbar__item">${menuToggle('', 'theme', { icon: isDark() ? 'moon' : 'sun', caret: 1, title: '深浅色' })}</div><div class="pf-v6-c-toolbar__item pf-m-hidden pf-m-visible-on-md">${menuToggle(D.me.name, 'user', { avatar: 1 })}</div><div class="pf-v6-c-toolbar__item pf-m-hidden-on-md">${menuToggle('', 'user', { avatar: 1, mod: 'pf-m-plain', title: `账号 ${name}` })}</div></div></div></div></div></header>
+    <div class="pf-v6-c-masthead__content"><div class="pf-v6-c-toolbar pf-m-static"><div class="pf-v6-c-toolbar__content"><div class="pf-v6-c-toolbar__content-section pf-m-align-items-center"><div class="pf-v6-c-toolbar__item pf-m-align-end" data-bell>${bell()}</div><div class="pf-v6-c-toolbar__item">${menuToggle('', 'theme', { icon: isDark() ? 'moon' : 'sun', caret: 1, title: '主题和深浅色' })}</div><div class="pf-v6-c-toolbar__item pf-m-hidden pf-m-visible-on-md">${menuToggle(D.me.name, 'user', { avatar: 1 })}</div><div class="pf-v6-c-toolbar__item pf-m-hidden-on-md">${menuToggle('', 'user', { avatar: 1, mod: 'pf-m-plain', title: `账号 ${name}` })}</div></div></div></div></div></header>
     <div class="pf-v6-c-page__sidebar"><div class="pf-v6-c-page__sidebar-main"><div class="pf-v6-c-page__sidebar-body"><nav class="pf-v6-c-nav" aria-label="主菜单">${PAGES.filter(x => x[1].some(p => can(p[2]))).map(([group, list], g) => `<section class="pf-v6-c-nav__section" aria-labelledby="nav-${g}"><h2 class="pf-v6-c-nav__section-title" id="nav-${g}">${group}</h2><ul class="pf-v6-c-nav__list" role="list">${list.filter(p => can(p[2])).map(([k, t]) => `<li class="pf-v6-c-nav__item"><a href="#${k}" class="pf-v6-c-nav__link" data-nav="${k}"><span class="pf-v6-c-nav__link-text">${t}</span></a></li>`).join('')}</ul></section>`).join('')}</nav></div></div></div>
     <div class="pf-v6-c-page__drawer"><div class="pf-v6-c-drawer" id="notices"><div class="pf-v6-c-drawer__main"><div class="pf-v6-c-drawer__content"><div class="pf-v6-c-page__main-container" tabindex="-1"><main class="pf-v6-c-page__main" id="main" tabindex="-1"></main></div></div><div class="pf-v6-c-drawer__panel pf-m-width-33" hidden><div class="pf-v6-c-drawer__body pf-m-no-padding"><div class="pf-v6-c-notification-drawer" data-notices></div></div></div></div></div></div></div>`;
   shell.who = `${D.me.id}/${D.me.role}/${D.me.name}`; setNav(wideNav.matches);
@@ -703,7 +703,8 @@ function userPass(u) {
 /* ---------- 菜单里有什么。名字:参数:参数 ---------- */
 const MENUS = {
   user: () => [[{ t: '我的账号', act: 'go', data: { to: 'me' } }, '-', { t: '退出登录', act: 'logout' }]],
-  theme: () => [[['', '跟随系统'], ['light', '浅色'], ['dark', '深色']].map(([v, t]) => ({ t, on: v === themeNow(), act: 'theme', data: { v } })), true],
+  theme: () => [[['look', '主题', [['', '默认'], ['felt', 'Project Felt']]], ['theme', '深浅色', [['', '跟随系统'], ['light', '浅色'], ['dark', '深色']]], ['contrast', '对比度', [['', '跟随系统'], ['normal', '默认'], ['high', '高对比度'], ['glass', '玻璃']]]].map(([k, t, l]) =>
+    `<div class="pf-v6-c-menu__search"><p class="theme-title" id="theme-${k}">${t}</p>${toggles(l.map(([v, n]) => ({ t: n, on: v === themeNow(k), act: 'theme', data: { k, v } })), `aria-labelledby="theme-${k}"`)}</div>`).join('<hr class="pf-v6-c-divider">')],
   more: () => [[can(2) && { t: '新增物料', act: 'item-new' }, can(2) && { t: '从 Excel 导入', act: 'import' }, { t: '导出表格', act: 'items-csv' }]],
   row(id) { const i = item(id); return [[!i.off && { t: '入库', act: 'in', data: { id } }, !i.off && { t: '出库', act: 'out', data: { id }, off: !i.qty }, { t: '修改', act: 'item-edit', data: { id } }, '-', { t: i.off ? '重新启用' : '停用', act: 'item-off', data: { id }, sub: !i.off && i.qty ? '库存是 0 才能停用' : '', off: !i.off && !!i.qty }]]; },
   acct(id) { const u = users.find(x => x.id === Number(id)); return [[{ t: '改权限和状态', act: 'user', data: { id } }, { t: '重设密码', act: 'user-pass', data: { id }, off: u.id === D.me.id, sub: u.id === D.me.id ? '请到“我的账号”里改' : '' }, u.otp && u.id !== D.me.id && { t: '清除动态码', act: 'user-otp', data: { id }, danger: true }]]; },
@@ -715,7 +716,7 @@ const MENUS = {
 const top1 = () => layers.at(-1);
 const user = b => users.find(u => u.id === Number(b.dataset.id));
 const ACT = {
-  reload: () => location.reload(), theme: b => setTheme(b.dataset.v), skip: () => $('#main').focus(),
+  reload: () => location.reload(), theme(b) { setTheme(b.dataset.k, b.dataset.v); for (const x of $$('button', b.closest('.pf-v6-c-toggle-group'))) { x.classList.toggle('pf-m-selected', x === b); x.setAttribute('aria-pressed', x === b); } }, skip: () => $('#main').focus(),
   menu: () => setNav($('.pf-v6-c-page__sidebar').inert),
   go: b => { location.hash = b.dataset.to; },
   logout: () => (countDirty() ? confirmBox('退出登录？', '还没提交的盘点数字会丢掉。', '退出', logout) : logout()),
@@ -813,7 +814,7 @@ document.addEventListener('click', async e => {
   if (e.target.closest('[data-nav]') && !wideNav.matches) setNav(false);
   else if (!wideNav.matches && $('.pf-v6-c-page__sidebar.pf-m-expanded') && !e.target.closest('.pf-v6-c-page__sidebar, [data-act="menu"]')) setNav(false);
   const b = e.target.closest('[data-act]'), act = b && ACT[b.dataset.act]; if (!act || b.disabled || b.getAttribute('aria-disabled') === 'true') return;
-  e.preventDefault(); if (popup?.el.contains(b)) closeMenu(true);
+  e.preventDefault(); if (popup?.el.contains(b) && !popup.stay) closeMenu(true);
   try { await act(b); } catch (x) { if (D || !x.status) toast('danger', x.message); }
 });
 document.addEventListener('submit', e => {

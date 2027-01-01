@@ -40,6 +40,10 @@ main[tabindex="-1"]:focus { outline: none; }
 .foot-list li { margin-block-start: var(--pf-t--global--spacer--xs); }
 .foot a { color: inherit; } .foot a:hover { color: var(--pf-t--global--text--color--link--hover); }
 @media print { .foot { display: none; } }
+/* 主题菜单每组的小标题 */
+.theme-title { margin-block-end: var(--pf-t--global--spacer--sm); font-weight: var(--pf-t--global--font--weight--body--bold); }
+/* 玻璃：PatternFly 把各块变成半透明，后面要有颜色才看得出来 */
+.pf-v6-theme-glass body { background: radial-gradient(at 12% 8%, var(--pf-t--global--color--nonstatus--blue--default), transparent 45%), radial-gradient(at 92% 18%, var(--pf-t--global--color--nonstatus--purple--default), transparent 42%), radial-gradient(at 75% 96%, var(--pf-t--global--color--nonstatus--teal--default), transparent 48%), var(--pf-t--global--background--color--secondary--default); background-attachment: fixed; }
 /* 已经冲销的单，单号划掉 */
 .voided { text-decoration: line-through; }
 /* 二维码四周的白边是标准要求的，深色下也要白底 */
