@@ -22,3 +22,9 @@ test('在线设备：两种地址都记，按设备踢、按网络踢、封了�
   const me = (b, ip = V4) => admin.post('/api/session/kick', b, { 'CF-Connecting-IP': ip }); await from(admin, V6);
   for (const ip of [V4, V6]) assert.equal((await me({ ip, hours: 24 })).s, 409); assert.equal((await me({ ip: V4 })).o.n, 1); assert.equal((await admin.get('/api/me')).s, 200);
 });
+test('浏览器报的地址：单独存，只改自己这台，不能拿来踢人；封的时候也算自己的网络', async () => {
+  const { admin, staff } = await (await boot()).team(), say = (c, ips) => c.post('/api/session/addr', { ips }), V4 = '203.0.113.9', row = async n => (await admin.ok('/api/sessions')).sessions.find(s => s.name === n);
+  for (const ips of [null, 'x', [], ['<b>'], [V4, V4, V4], [5]].filter(x => x?.length !== 0)) assert.equal((await say(staff, ips)).s, 400, JSON.stringify(ips));
+  await staff.ok('/api/session/addr', { ips: [V4, '2001:DB8::5'] }); const s = await row('staff'); assert.equal(s.say4, V4); assert.equal(s.say6, '2001:db8::5'); assert.notEqual(s.ip4, V4); assert.equal((await row('老板')).say4, '');
+  assert.equal((await admin.ok('/api/session/kick', { ip: V4 })).n, 0); await admin.ok('/api/session/addr', { ips: [V4] }); assert.equal((await admin.post('/api/session/kick', { ip: V4, hours: 24 })).s, 409);
+});

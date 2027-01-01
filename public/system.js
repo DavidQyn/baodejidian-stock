@@ -80,7 +80,7 @@ ACT.about = () => {
     ['版本', `${esc(myVersion())}${can(3) ? small('<a href="#versions" data-act="close">看每个版本改了什么</a>') : ''}`],
     ['设计系统', outLink('https://www.patternfly.org', 'PatternFly 6.7.0')],
     ['数据放在哪里', 'Cloudflare 的数据库（D1），不在您的电脑上。联系方式、合同和图纸在存进去以前已经加密。'],
-    ['外部加载', '没有。字体、样式和脚本都从本系统加载，也没有装统计工具。'],
+    ['外部加载', '字体、样式和脚本都从本系统加载，没有装统计工具。登录后会向 icanhazip.com（Cloudflare 办的）查一次这台设备的网络地址，给管理员看在线设备用。'],
     ['保存在您的设备上', '登录用的 Cookie，和您选的主题、深浅色。'],
     ['授权', `代码用 ${outLink(`${REPO}/blob/main/LICENSE`, 'AGPL-3.0')}。谁改了这套代码、放到网上给人用，就要把改过的源代码也给他们。公司名称、标志、文案、照片和数据不在内。`],
     ['源代码', outLink(`${REPO}/tree/v${myVersion()}`, `DavidQyn/baodejidian-stock，版本 ${myVersion()}`)],
