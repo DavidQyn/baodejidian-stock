@@ -70,8 +70,8 @@ test('只能删自己的；删掉、停用、管理员重设密码以后都不�
   const f = (await new Client().login('sales', 'again ' + PASS, 'staff')); assert.equal(f.s, 200);
 });
 test('加一把就提醒本人和管理员，删不掉；改密码默认一起删，可以留下自己的；试太多次只锁那一把', async () => {
-  const list = async c => (await c.ok('/api/notices')).rows.filter(r => r.id.startsWith('alert:key:')), n = (await list(staff)).length, a = await add(staff), b = await add(staff), l = await list(staff); assert.equal(l.length, n + 2); assert.ok(l[0].stays);
-  assert.ok((await list(admin)).length >= n + 2); await staff.ok('/api/notices/read', { ids: l.map(r => r.id), gone: true }); assert.equal((await list(staff)).length, n + 2); assert.ok((await list(staff)).every(r => r.read));
+  const list = async c => (await c.ok('/api/notices')).rows.filter(r => r.id.startsWith('alert:key:')), n = (await list(staff)).length, a = await add(staff), b = await add(staff), l = await list(staff); assert.equal(l.length, n + 2);
+  assert.ok((await list(admin)).length >= n + 2); await staff.ok('/api/notices/read', { ids: l.map(r => r.id), gone: true }); assert.equal((await list(staff)).length, 0); assert.ok((await list(admin)).length >= n + 2); const log = (await admin.ok('/api/audit')).rows.find(r => r.act === '删掉安全提醒'); assert.equal(log.user, 'staff'); assert.equal(log.detail, '加通行密钥'); // 自己的能删，别人的还在，删了要记一笔
   await staff.ok('/api/password', { old: await staff.pass('staff', PASS), pass: staff.fresh('staff', 'next ' + PASS), keep: [b64(a.id)] }); assert.equal((await enter(a)).s, 200); assert.equal((await enter(b)).s, 401); assert.equal((await staff.ok('/api/passkeys')).keys.length, 1);
   const c = await add(staff), x = new Client(), wrong = new Device(); wrong.id = c.id; let last; for (let i = 0; i < 31; i++) last = await x.post('/api/passkey/login', { ...wrong.sign(await start(x)), as: 'staff' }); assert.equal(last.s, 429); assert.equal((await enter(a)).s, 200); assert.equal((await enter(c)).s, 429);
   await staff.ok('/api/password', { old: await staff.pass('staff', 'next ' + PASS), pass: staff.fresh('staff', PASS) }); assert.equal((await enter(a)).s, 401);
