@@ -19,9 +19,10 @@ import * as applogin from './applogin.js';
 import * as mcp from './mcp.js';
 import * as asks from './asks.js';
 import * as roots from './roots.js';
+import * as search from './search.js';
 
 // 新模块加在这里。每个模块可以有 schema（建表）、tables（要备份的表）、routes（接口）、notices（通知）
-const MODULES = [auth, mcp, stock, crm, orders, papers, quotes, web, notices, home, versions, sessions, sheets, applogin, asks, roots, { notices: backup.notices }];
+const MODULES = [auth, mcp, stock, crm, orders, papers, quotes, web, notices, home, versions, sessions, sheets, applogin, asks, roots, search, { notices: backup.notices }];
 
 const TABLES = MODULES.flatMap(m => m.tables || []);
 const ROUTES = Object.assign({}, ...MODULES.map(m => m.routes), backup.backupRoutes(TABLES));

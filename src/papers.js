@@ -155,6 +155,7 @@ async function cancel({ d, env, b, me, by }) {
 
 /* ---------- 谁能看什么：合同要能看价格；送货单仓管也能开 ---------- */
 const mayType = (me, type) => (type === 'contract' ? has(me, 'paper') && has(me, 'money') : type === 'delivery' && (has(me, 'paper') || has(me, 'order.w')));
+export const types = me => Object.keys(TYPES).filter(t => mayType(me, t)); // 全站搜索也用
 const need = (me, type) => { if (!Object.hasOwn(TYPES, String(type))) throw new Bad('单据类型不对'); if (!mayType(me, type)) throw new Bad('您的账号没有这个权限', 403); return type; };
 const ROW = `SELECT p.id,p.no,p.type,p.customer,c.name customer_name,p.ord "order",o.no order_no,o.title,p.date,p.status,p.demo,p.user,p.ts,s.no stock_no FROM papers p JOIN customers c ON c.id=p.customer LEFT JOIN orders o ON o.id=p.ord LEFT JOIN docs s ON s.id=p.stock`;
 const rowOut = r => ({ ...r, demo: !!r.demo });
@@ -191,7 +192,7 @@ export const routes = {
   'POST /api/paper': ['order', x => { const t = need(x.me, x.b.type); return t === 'contract' ? contract(x) : delivery(x); }],
   'POST /api/paper/void': ['order', cancel],
   'GET /api/paper/settings': ['admin', async ({ d, env }) => settings(d, env)],
-  'POST /api/paper/company': ['admin', async ({ d, env, b, by }) => {
+  'POST /api/paper/company': ['root', async ({ d, env, b, by }) => {
     const c = Object.fromEntries(Object.entries(COMPANY).map(([k, [t, n]]) => [k, text(b[k], t, n, false, k)]));
     await d.batch([d.q("INSERT INTO meta(k,v) VALUES('paper_company',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", await seal(env, 'meta.paper_company', JSON.stringify(c), '')), audit(d, by, '修改公司资料'), alarm(d, 'company', 0, '', by.name)]); return {};
   }, { sure: true }],

@@ -39,7 +39,7 @@ async function loadPaperSet() { try { PA.set = await call('/api/paper/settings')
 function paperTips() {
   if (!can('admin') || !PA.set) return ''; const s = PA.set, out = [];
   if (PA.tab === 'contract' && s.sample) out.push(alertBox('warning', '示例条款，请先让公司确认', '现在的合同条款只是例子。换成公司自己的条款之前，每份合同上都会印这句话。', link('改合同条款', 'paper-terms')));
-  if (!s.company.name) out.push(alertBox('info', '公司资料还没填', '单据上的公司名称、地址和电话会印成“待填”。', link('填公司资料', 'paper-company')));
+  if (!s.company.name) out.push(alertBox('info', '公司资料还没填', `单据上的公司名称、地址和电话会印成“待填”。${can('root') ? '' : '请 root 来填。'}`, can('root') ? link('填公司资料', 'paper-company') : ''));
   return out.length ? section(stack(...out)) : '';
 }
 VIEW.papers = () => {
@@ -203,7 +203,7 @@ async function paperTerms() {
   formModal('合同条款', `${s.sample ? `<div class="pf-v6-c-form__group">${alertBox('warning', '示例条款，请先让公司确认', '下面只是例子，不能直接用来签。请换成公司自己的条款，最好请懂合同的人看过。')}</div>` : ''}${field('pay', '付款方式', { need: 1, area: 1, value: s.pay, attrs: 'rows="2" maxlength="500"' })}${field('terms', '其他条款', { need: 1, area: 1, value: s.terms, attrs: 'rows="10" maxlength="5000"', help: '新开的合同会带出这些内容，每份还能单独改。' })}<div class="pf-v6-c-form__group"><div class="pf-v6-c-form__group-control">${paperSwitch('ok', '公司已经确认，可以用来签', !s.sample)}${small('没打开时，每份合同上都会印“示例条款，请先让公司确认”。')}</div></div>`, '保存', async (v, x, L) => { await call('/api/paper/terms', { pay: v.pay, terms: v.terms, ok: !!v.ok }); PA.set = null; DONE(L, '已保存'); draw(); }, { size: 'pf-m-md' });
 }
 const paperDemo = rows => rows?.some(p => p.demo);
-MENUS.papers = () => [[{ t: '公司资料', act: 'paper-company' }, { t: '合同条款', act: 'paper-terms' }, '-', paperDemo(PA.rows) ? { t: '清掉示例单据', act: 'paper-demo-clear', danger: true } : { t: '放示例单据', act: 'paper-demo', sub: '要先有示例订单', off: !!PA.rows?.length }]];
+MENUS.papers = () => [[{ t: '公司资料', act: 'paper-company', off: !can('root'), sub: can('root') ? '' : '开户行和账号在里面，只有 root 能改' }, { t: '合同条款', act: 'paper-terms' }, '-', paperDemo(PA.rows) ? { t: '清掉示例单据', act: 'paper-demo-clear', danger: true } : { t: '放示例单据', act: 'paper-demo', sub: '要先有示例订单', off: !!PA.rows?.length }]];
 Object.assign(ACT, {
   'paper-tab': b => paperTab(b.dataset.type), 'paper-new': b => paperNew(b.dataset.type), 'paper-print': () => window.print(), 'paper-void': paperVoid, 'paper-company': paperCompany, 'paper-terms': paperTerms,
   'pw-next': pwNext, 'pw-save': () => pwSave(top1()),

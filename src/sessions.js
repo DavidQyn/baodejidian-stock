@@ -2,6 +2,7 @@
 // 在线设备：谁在哪里登录着，按设备或按网络踢下线，还可以暂时不让一个网络登录
 import { Bad, audit, has, intId } from './lib.js';
 import { address, alive, network } from './auth.js';
+import { leaving } from './roots.js';
 
 const HOURS = [0, 24, 168, 720];
 // 同一个网络：IPv4 看整个地址，IPv6 看前 64 位（一家宽带一般就是一段）
@@ -32,11 +33,12 @@ export const routes = {
     const id = intId(b.id), hours = Number(b.hours || 0), now = Date.now(); if (!HOURS.includes(hours)) throw new Bad('网络地址不对，请刷新页面'); if (id === me.sid && !b.net) throw new Bad('这是您正在用的这台，请点右上角退出登录', 409);
     const root = has(me, 'root'), s = await d.one('SELECT u.id user, u.name, u.role, s.ip4, s.ip6 FROM sessions s JOIN users u ON u.id=s.user WHERE s.rowid=? AND s.made=?', id, Number(b.made)) || (approved && { name: '', role: '', ip4: b.at[0] || '', ip6: b.at[1] || '' }); if (!s) throw new Bad('这台已经退出了', 404);
     if (!root && s.role === 'admin' && s.user !== me.id) throw new Bad('管理员只能由 root 踢下线', 403);
+    const wait = await leaving(d), WAITING = '正在等一位 root 回应要不要去掉，这段时间不能踢对方下线，也不能封网络。急的话请先取消那件事'; if (wait && wait !== me.id && (hours || s.user === wait)) throw new Bad(WAITING, 409);
     if (!b.net) { await d.batch([d.q('UPDATE devices SET otp=0 WHERE user=(SELECT user FROM sessions WHERE rowid=? AND made=?)', id, Number(b.made)), d.q('DELETE FROM sessions WHERE rowid=? AND made=?', id, Number(b.made)), audit(d, by, '踢下线', `${s.name}，${s.ip4 || s.ip6}`)]); return { n: 1 }; }
     const at = approved ? b.at : nets(s); if (!at.length) throw new Bad('还不知道这台的网络地址，只能踢这一台', 409);
     if (hours) { const x = (await admins(d)).filter(a => a.nets.some(n => at.includes(n))), own = x.some(a => a.id === me.sid); if (x.length) throw new Bad(`${own ? '您自己' : `管理员${x[0].name}`}也在这个网络里，封了会把${own ? '自己' : '这位管理员'}锁在外面。可以只踢下线`, 409); }
     const hit = (await d.all('SELECT s.rowid id, s.user, u.role, s.ip4, s.ip6 FROM sessions s JOIN users u ON u.id=s.user WHERE s.exp>?', now)).filter(s => s.id !== me.sid && nets(s).some(n => at.includes(n))), ids = hit.map(s => s.id);
-    if (!root && hit.some(s => s.role === 'admin' && s.user !== me.id)) throw new Bad('这个网络里还有别的管理员，只能由 root 来踢', 409);
+    if (!root && hit.some(s => s.role === 'admin' && s.user !== me.id)) throw new Bad('这个网络里还有别的管理员，只能由 root 来踢', 409); if (wait && wait !== me.id && hit.some(s => s.user === wait)) throw new Bad(WAITING, 409);
     await d.batch([d.q('UPDATE devices SET otp=0 WHERE user IN (SELECT user FROM sessions WHERE rowid IN (SELECT value FROM json_each(?)))', JSON.stringify(ids)), d.q('DELETE FROM sessions WHERE rowid IN (SELECT value FROM json_each(?))', JSON.stringify(ids)), ...(hours ? at.map(net => d.q('INSERT INTO blocks(net,until,by,made) VALUES(?,?,?,?) ON CONFLICT(net) DO UPDATE SET until=excluded.until, by=excluded.by, made=excluded.made', net, now + hours * 3600e3, me.name, now)) : []), audit(d, by, hours ? '封网络' : '按网络踢下线', `${at.join('，')}，踢了 ${ids.length} 台${hours ? `，${hours / 24} 天内不能登录` : ''}`)]);
     return { n: ids.length };
   }, { sure: true, ask: askBlock }],

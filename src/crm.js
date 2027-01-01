@@ -118,8 +118,8 @@ export const routes = {
   }],
   // 名单里要按联系人、电话找人时，一次读 100 个客户的
   'GET /api/contacts': ['crm', async ({ d, env, url, by, me }) => {
-    // 一次读全部联系方式，每人每天记一条
-    if (!Number(url.searchParams.get('after')) && (await alarm(d, 'contacts', me.id).run()).meta.changes) await audit(d, by, '读取全部客户联系方式').run();
+    // 读联系方式，每人每天记一条。不管从第几个开始读，都先记
+    if ((await alarm(d, 'contacts', me.id).run()).meta.changes) await audit(d, by, '读取全部客户联系方式').run();
     const rows = await d.all('SELECT id, key, contact_x, phone_x FROM customers WHERE id>? ORDER BY id LIMIT 101', Number(url.searchParams.get('after')) || 0), some = rows.slice(0, 100);
     return { rows: await Promise.all(some.map(async c => ({ id: c.id, contact: await open(env, 'customers.contact', c.contact_x, c.key), phone: await open(env, 'customers.phone', c.phone_x, c.key) }))), more: rows.length > 100 };
   }],
@@ -285,7 +285,9 @@ export const routes = {
   'POST /api/drawing/delete': ['admin', async ({ d, b, by }) => {
     const id = intId(b.id), w = await d.one('SELECT no FROM drawings WHERE id=?', id); if (!w) return {};
     await d.batch([...dropDrawings(d, 'id=?', id), audit(d, by, '删除图纸', w.no)]); return {};
-  }, { sure: true }],
+  }, { sure: true, ask: async ({ d, b }) => { // 删了找不回，备份里也没有图纸文件
+    const id = intId(b.id), w = await d.one('SELECT w.no, c.name, (SELECT count(*) FROM drawing_files f WHERE f.drawing=w.id) n FROM drawings w JOIN customers c ON c.id=w.customer WHERE w.id=?', id); return w && { say: `删除图纸 ${w.no}（${w.name}，${w.n} 个版本，找不回来）`, b: { id } };
+  } }],
 
   /* ---------- 示例数据 ---------- */
   'POST /api/crm/demo': ['admin', async ({ d, env, me }) => {

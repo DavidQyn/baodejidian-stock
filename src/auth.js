@@ -242,10 +242,9 @@ const acts = (...a) => `act IN (${a.map(x => `'${x}'`).join(',')})`;
 const ACTS = {
   login: acts('登录', '允许桌面版登录'), fail: "(act IN ('登录失败','登录没完成') OR act LIKE '%锁 15 分钟%')",
   key: acts('改密码', '开启动态码', '关闭动态码', '加通行密钥', '删通行密钥', '用恢复码重设密码', '用恢复码换主密钥', '重新生成恢复码', '确认抄好了恢复码'),
-  user: acts('建立第一个管理员', '新增账号', '修改账号', '踢下线', '按网络踢下线', '封网络', '解封网络', '删掉安全提醒', '改登录规矩'),
   ai: "act LIKE '%AI %'",
   user: acts('建立第一个管理员', '新增账号', '修改账号', '踢下线', '按网络踢下线', '封网络', '解封网络', '删掉安全提醒', '改登录规矩', '发起 root 变动', '取消 root 变动', 'root 变动'),
-  ask: acts('提出申请', '批准申请', '拒绝申请', '撤回申请', '执行申请'),
+  ask: acts('提出申请', '批准申请', '拒绝申请', '撤回申请', '收回批准', '执行申请'),
   data: "(act LIKE '%备份%' OR act LIKE '导入%' OR act LIKE '导出%' OR act IN ('撤回导入','下载图纸','读取全部客户联系方式'))",
 };
 const DEVICES = { iPhone: "agent LIKE '%iPhone%'", iPad: "agent LIKE '%iPad%'", Android: "agent LIKE '%Android%'", Windows: "agent LIKE '%Windows%'", Mac: "agent LIKE '%Macintosh%'", app: "agent LIKE '%BaodejidianWrapper/%'", none: "agent=''" };
@@ -282,14 +281,20 @@ export const routes = {
       const now = await rewrap(env, raw, b.recovery); await d.batch([d.q("UPDATE meta SET v=? WHERE k='vault' AND v=?", now, raw), d.q("DELETE FROM meta WHERE k='recovery_ok'"), audit(d, by, '用恢复码换主密钥'), alarm(d, 'rewrap', 0)]); return {};
     }
     await withCode(JSON.parse(raw), b.recovery);
-    const u = await d.one("SELECT id, name FROM users WHERE norm=? AND role='admin' AND off=0 AND (root=1 OR NOT EXISTS(SELECT 1 FROM users WHERE root=1 AND role='admin' AND off=0))", norm(b.name).slice(0, 60)); if (!u) throw new Bad('没有这个 root 账户，或者已经停用。别的管理员忘了密码，请 root 重设', 404, { field: 'name' });
-    await d.batch([d.q('UPDATE users SET pass=?, salt=?, iter=?, otp=NULL, otp_new=NULL, must=0, root=1 WHERE id=?', ...await newPass(keys, u.name, b.pass), u.id), ...kick(d, u.id), ...await remember(c, u.id, cookieOf(req, DEVICE)), ...await calm(d, u.id), d.q("DELETE FROM meta WHERE k='recovery_ok'"), d.q('DELETE FROM blocks'), d.q("DELETE FROM meta WHERE k='root_ask'"), alarm(d, 'recover', u.id, u.name), audit(d, { ...by, name: u.name }, '用恢复码重设密码')]); return {};
+    // 有 root 自己走了、还没换新码的那段时间，走的人可能还留着旧码，不能再拿来改密码。主密钥不对的时候（上面那种用法）照样能用
+    if (await d.one("SELECT 1 x FROM meta WHERE k='recovery_stop'")) throw new Bad('这个恢复码已经停用了，因为有一位 root 刚刚退出。请让现在的 root 登录，重新生成一个', 403, { field: 'recovery' });
+    const can = "role='admin' AND off=0 AND (root=1 OR NOT EXISTS(SELECT 1 FROM users WHERE root=1 AND role='admin' AND off=0))", u = await d.one(`SELECT id, name FROM users WHERE norm=? AND ${can}`, norm(b.name).slice(0, 60)); if (!u) throw new Bad('没有这个 root 账户，或者已经停用。别的管理员忘了密码，请 root 重设', 404, { field: 'name' });
+    // 从读到写之间，恢复码换了、停用了，或者这个人不再是 root，就整个不算
+    const same = [d.guard("EXISTS(SELECT 1 FROM meta WHERE k='vault' AND v=?) AND NOT EXISTS(SELECT 1 FROM meta WHERE k='recovery_stop')", raw), d.guard(`EXISTS(SELECT 1 FROM users WHERE id=? AND ${can})`, u.id)];
+    try { await d.batch([...same, d.q('UPDATE users SET pass=?, salt=?, iter=?, otp=NULL, otp_new=NULL, must=0, root=1 WHERE id=?', ...await newPass(keys, u.name, b.pass), u.id), ...kick(d, u.id), ...await remember(c, u.id, cookieOf(req, DEVICE)), ...await calm(d, u.id), d.q("DELETE FROM meta WHERE k='recovery_ok'"), d.q('DELETE FROM blocks'), d.q("DELETE FROM meta WHERE k='root_ask'"), alarm(d, 'recover', u.id, u.name), audit(d, { ...by, name: u.name }, '用恢复码重设密码')]); }
+    catch (e) { if (isErr(e, 'guard_ok')) throw new Bad('root 或者恢复码刚刚变了，请重新试一次', 409); throw e; }
+    return {};
   }],
   'POST /api/recovery/new': ['root', async c => {
     const { env, d, raw } = c, v = await recode(env, raw);
-    await d.batch([d.guard("EXISTS(SELECT 1 FROM meta WHERE k='vault' AND v=?)", raw), d.q("UPDATE meta SET v=? WHERE k='vault'", v.raw), d.q("DELETE FROM meta WHERE k='recovery_ok'"), audit(d, c.by, '重新生成恢复码')]); return { recovery: v.code };
+    await d.batch([d.guard("EXISTS(SELECT 1 FROM meta WHERE k='vault' AND v=?)", raw), d.q("UPDATE meta SET v=? WHERE k='vault'", v.raw), d.q("DELETE FROM meta WHERE k IN ('recovery_ok','recovery_stop')"), audit(d, c.by, '重新生成恢复码'), alarm(d, 'root:' + Date.now(), c.me.id, c.me.name, `${c.me.name}重新生成了恢复码，以前抄下的那张作废了`)]); return { recovery: v.code };
   }, { sure: true }],
-  'POST /api/recovery/ok': ['', async ({ d, by, me }) => { if (!has(me, 'root')) throw new Bad('您的账号没有这个权限', 403); await d.batch([d.q("INSERT INTO meta(k,v) VALUES('recovery_ok','1') ON CONFLICT(k) DO NOTHING"), audit(d, by, '确认抄好了恢复码')]); return {}; }],
+  'POST /api/recovery/ok': ['', async ({ d, by, me }) => { if (!has(me, 'root')) throw new Bad('您的账号没有这个权限', 403); await d.batch([d.q("INSERT INTO meta(k,v) SELECT 'recovery_ok','1' WHERE NOT EXISTS(SELECT 1 FROM meta WHERE k='recovery_stop') ON CONFLICT(k) DO NOTHING"), audit(d, by, '确认抄好了恢复码')]); return {}; }],
   // 员工和管理员同一个入口。密码没对以前，答的话都一样，看不出谁是管理员
   'POST /api/login': [null, async c => {
     await notBlocked(c);
@@ -380,6 +385,7 @@ export const routes = {
     if (id === me.id && (role !== 'admin' || off)) throw new Bad('不能停用自己，也不能取消自己的管理员权限');
     if (id === me.id && (b.pass || b.otpReset)) throw new Bad('自己的密码和动态码请到“我的账号”里改');
     if (u.role === 'admin' && !root) throw new Bad('管理员的账号只能由 root 来改', 403); if (u.root && id !== me.id) throw new Bad('另一位 root 的账号不能直接改。要去掉 root，请在“账号管理”下面发起', 403);
+    if (!root && !c.approved && (role !== u.role || off !== u.off)) throw new Bad('这个账号刚被别人改过，请刷新页面再改', 409); // 前面查的时候还不用申请，说明刚刚变了
     const h = b.pass ? await newPass(keys, u.name, b.pass) : [], what = [role !== u.role && `权限 ${u.role} 改成 ${role}`, off !== u.off && (off ? '停用' : '启用'), b.pass && '重设密码', b.otpReset && '清除动态码'].filter(Boolean);
     if (!what.length) return {};
     try { await d.batch([d.guard('EXISTS(SELECT 1 FROM users WHERE id=? AND role=? AND off=? AND root=?)', id, u.role, u.off, u.root), ...(u.role === 'admin' || role === 'admin' ? [d.guard('EXISTS(SELECT 1 FROM users WHERE id=? AND root=1)', me.id)] : []), ...(role !== u.role || off !== u.off ? [dropAsks(d, id), d.q("UPDATE asks SET state='off' WHERE route='POST /api/user' AND state IN ('wait','ok') AND args->>'$.b.id'=?", id)] : []), d.q(`UPDATE users SET role=?,off=?${b.pass ? ',pass=?,salt=?,iter=?,must=1' : ''}${b.otpReset ? ',otp=NULL,otp_new=NULL' : ''} WHERE id=?`, role, off, ...h, id), ...(id === me.id ? [] : b.pass || b.otpReset || off ? [...kick(d, id), ...(b.pass ? await calm(d, id) : [])] : [d.q('DELETE FROM sessions WHERE user=?', id), askOtp(d, id)]), d.guard("EXISTS(SELECT 1 FROM users WHERE root=1 AND role='admin' AND off=0)"), audit(d, c.by, '修改账号', `${u.name}：${what.join('，')}`)]); }
@@ -421,6 +427,6 @@ const ALERT = {
 export async function notices(d, me) {
   const admin = has(me, 'admin'), rows = await d.all(`SELECT * FROM alerts WHERE ts>?1 AND (kind LIKE 'key:%' OR kind LIKE 'new:%' OR kind LIKE 'root:%' OR kind IN (SELECT value FROM json_each(?2))) AND (user=?3 AND (kind LIKE 'key:%' OR kind LIKE 'new:%' OR kind='code') OR ?4 AND kind NOT LIKE 'new:%') ORDER BY kind LIKE 'new:%', ts DESC LIMIT 30`, Date.now() - 7 * DAY, JSON.stringify(Object.keys(ALERT)), me.id, +admin); // 新设备的提醒只给本人看
   const out = rows.map(r => { const [level, title, text] = ALERT[r.kind.split(':')[0]](r.name, r.note, r.ts); return { id: `alert:${r.kind}:${r.user}:${r.day}`, level, title, text: `${r.day.slice(5).replace('-', ' 月 ')} 日。${text}`, hash: admin ? '#audit' : '#me' }; });
-  if (has(me, 'root') && !await d.one("SELECT 1 x FROM meta WHERE k='recovery_ok'")) out.unshift({ id: 'recovery', level: 'danger', title: '请换一个新的恢复码', text: '现在的恢复码没有确认抄好，或者已经用过了。请到“我的账号”里重新生成一个，抄下来收好。', hash: '#me' });
+  if (has(me, 'root') && !await d.one("SELECT 1 x FROM meta WHERE k='recovery_ok'")) out.unshift({ id: 'recovery', level: 'danger', title: '请换一个新的恢复码', text: '现在的恢复码没有确认抄好、已经用过了，或者因为有一位 root 退出停用了。请到“我的账号”里重新生成一个，抄下来收好。', hash: '#me' });
   return out;
 }

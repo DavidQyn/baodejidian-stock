@@ -133,3 +133,12 @@ form:not(:has([name="place"][value="away"]:checked)) [data-away] { display: none
   .pf-v6-c-page__sidebar { transition: transform 360ms cubic-bezier(.45, 0, .15, 1); }
   .pf-v6-c-page__main-container, .pf-v6-c-page__drawer { transition: margin-inline-start 360ms cubic-bezier(.45, 0, .15, 1); }
 }
+/* 顶栏的全站搜索：宽屏像个搜索框，手机上只剩放大镜 */
+.find-open { display: flex; align-items: center; gap: var(--pf-t--global--spacer--sm); inline-size: 16rem; padding: var(--pf-t--global--spacer--control--vertical--default) var(--pf-t--global--spacer--control--horizontal--default); font: inherit; font-size: var(--pf-t--global--font--size--body--default); line-height: var(--pf-t--global--font--line-height--body); text-align: start; color: var(--pf-t--global--text--color--subtle); background: var(--pf-t--global--background--color--control--default); border: 1px solid var(--pf-t--global--border--color--default); border-radius: var(--pf-t--global--border--radius--small); cursor: pointer; }
+.find-open:hover { border-color: var(--pf-t--global--border--color--hover); } .find-say { flex: 1; } .find-open kbd { font: inherit; font-size: var(--pf-t--global--font--size--body--sm); }
+@media (max-width: 61.99rem) { .find-open { inline-size: auto; padding-inline: var(--pf-t--global--spacer--sm); border-color: transparent; background: none; color: var(--pf-t--global--icon--color--regular); } .find-open:hover { background: var(--pf-t--global--background--color--action--plain--hover); } .find-say, .find-open kbd { display: none; } }
+.find-box.find-box { --pf-v6-c-modal-box--m-align-top--spacer: var(--pf-t--global--spacer--2xl); overflow: hidden; }
+.find-top { display: flex; align-items: center; gap: var(--pf-t--global--spacer--sm); padding: var(--pf-t--global--spacer--md); } .find-top > .pf-v6-c-text-input-group { flex: 1; }
+.find-out { overflow-y: auto; min-block-size: 0; padding-block-end: var(--pf-t--global--spacer--sm); } .find-none { padding: var(--pf-t--global--spacer--sm) var(--pf-t--global--spacer--lg) var(--pf-t--global--spacer--md); color: var(--pf-t--global--text--color--subtle); }
+.find-menu.find-menu .pf-v6-c-menu__group-title { padding-inline-start: 1rem; color: var(--pf-t--global--text--color--subtle); font-size: var(--pf-t--global--font--size--body--sm); }
+.find-menu mark { background: none; color: inherit; font-weight: var(--pf-t--global--font--weight--body--bold); } .find-menu .pf-v6-c-menu__item:focus { background: var(--pf-t--global--background--color--action--plain--hover); }

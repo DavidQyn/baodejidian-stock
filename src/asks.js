@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // 管理员做要紧的事，先向 root 申请。批准只对这个人、这件事有效，24 小时内用一次
 // 哪些接口要申请，写在那个接口自己的选项里：{ ask: c => null 不用申请，或者 { say 给人看的话, b 要存的内容, q 网址参数 } }
-import { Bad, audit, has, intId, text } from './lib.js';
+import { Bad, audit, has, intId, isErr, text } from './lib.js';
 import { openBytes, sealBytes } from './vault.js';
 
 const HOUR = 3600e3, WAIT = 72 * HOUR, GOOD = 24 * HOUR, PASS = 20 * 60e3, MOST = 20;
@@ -15,6 +15,9 @@ const LIVE = '(state=\'wait\' AND ts>?2 OR state=\'ok\' AND at>?3)';
 const stateOf = (r, now = Date.now()) => (r.state === 'wait' && r.ts <= now - WAIT || r.state === 'ok' && r.at <= now - GOOD ? 'late' : r.state);
 // 这个账号变了权限、停用了、成了 root，以前的申请都作废
 export const dropAsks = (d, id) => d.q("UPDATE asks SET state='off' WHERE user=? AND state IN ('wait','ok')", id);
+
+// 批的人不再是 root 了，他批过、还没用的一起作废。by 存的是名字，名字建好后不能改
+export const dropGiven = (d, name) => d.q("UPDATE asks SET state='off' WHERE state='ok' AND by=?", name);
 
 // 直接调用要申请的接口时，在这里拦下来。root 不用申请
 export async function needAsk(c, route) {
@@ -30,7 +33,7 @@ const at = (c, q) => { const u = new URL(c.url); u.search = new URLSearchParams(
 
 export const routes = {
   'GET /api/asks': ['admin', async ({ d, me }) => {
-    const now = Date.now(), rows = await d.all('SELECT id, user, name, say, why, ts, state, by, reply, at FROM asks WHERE ?1 OR user=?2 ORDER BY id DESC LIMIT 100', +has(me, 'root'), me.id);
+    const now = Date.now(), rows = await d.all('SELECT id, user, name, say, why, ts, state, by, reply, at FROM asks WHERE ?1 OR user=?2 ORDER BY state IN (\'wait\',\'ok\') DESC, id DESC LIMIT 100', +has(me, 'root'), me.id);
     return { rows: rows.map(({ user, ...r }) => ({ ...r, mine: user === me.id, state: stateOf(r, now), until: r.state === 'ok' ? r.at + GOOD : r.state === 'wait' ? r.ts + WAIT : 0 })) };
   }],
   'POST /api/asks': ['admin', async c => {
@@ -43,18 +46,22 @@ export const routes = {
   }, { sure: true }],
   'POST /api/asks/decide': ['root', async ({ d, b, me, by }) => {
     const id = intId(b.id), ok = b.ok === true, reply = text(b.reply, '说明', 200), now = Date.now(), r = await d.one('SELECT user, name, say FROM asks WHERE id=?', id); if (!r) throw new Bad('没有这个申请', 404); if (r.user === me.id) throw new Bad('不能批准自己的申请', 403);
-    const n = await d.run("UPDATE asks SET state=?, by=?, reply=?, at=? WHERE id=? AND state='wait' AND ts>? AND user<>? AND EXISTS(SELECT 1 FROM users WHERE id=asks.user AND role='admin' AND off=0) AND EXISTS(SELECT 1 FROM users WHERE id=? AND root=1)", ok ? 'ok' : 'no', me.name, reply, now, id, now - WAIT, me.id, me.id);
-    if (!n.meta.changes) throw new Bad('这个申请已经处理过、撤回或者过期了', 409); await audit(d, by, ok ? '批准申请' : '拒绝申请', `${r.name}：${r.say}${reply ? `。说明：${reply}` : ''}`).run(); return {};
+    // 状态和记录在同一批里，少一样都不算
+    try { await d.batch([d.guard("EXISTS(SELECT 1 FROM asks a JOIN users u ON u.id=a.user WHERE a.id=? AND a.state='wait' AND a.ts>? AND a.user<>? AND u.role='admin' AND u.off=0) AND EXISTS(SELECT 1 FROM users WHERE id=? AND root=1 AND role='admin' AND off=0)", id, now - WAIT, me.id, me.id), d.q('UPDATE asks SET state=?, by=?, reply=?, at=? WHERE id=?', ok ? 'ok' : 'no', me.name, reply, now, id), audit(d, by, ok ? '批准申请' : '拒绝申请', `${r.name}：${r.say}${reply ? `。说明：${reply}` : ''}`)]); }
+    catch (e) { if (isErr(e, 'guard_ok')) throw new Bad('这个申请已经处理过、撤回或者过期了', 409); throw e; } return {};
   }, { sure: true }],
   'POST /api/asks/cancel': ['admin', async ({ d, b, me, by }) => {
-    const id = intId(b.id), r = await d.one("UPDATE asks SET state='off' WHERE id=? AND user=? AND state IN ('wait','ok') RETURNING say", id, me.id); if (!r) throw new Bad('这个申请已经处理过了', 409); await audit(d, by, '撤回申请', r.say).run(); return {};
+    // 本人能撤回自己的；root 能收回已经批准、还没用掉的，谁批的都行
+    const id = intId(b.id), mine = "user=? AND state IN ('wait','ok')", r = await d.one(`SELECT user, name, say FROM asks WHERE id=? AND (${mine} OR state='ok' AND ?)`, id, me.id, +has(me, 'root')), back = r && r.user !== me.id; if (!r) throw new Bad('这个申请已经处理过了', 409);
+    try { await d.batch([d.guard(`EXISTS(SELECT 1 FROM asks WHERE id=? AND (${mine} OR state='ok' AND EXISTS(SELECT 1 FROM users WHERE id=? AND root=1 AND role='admin' AND off=0)))`, id, me.id, me.id), d.q("UPDATE asks SET state='off' WHERE id=?", id), audit(d, by, back ? '收回批准' : '撤回申请', back ? `${r.name}：${r.say}` : r.say)]); }
+    catch (e) { if (isErr(e, 'guard_ok')) throw new Bad('这个申请已经处理过了', 409); throw e; } return {};
   }],
   // 执行：内容全部用当时存下来的，页面只交一个编号。再查一遍情况有没有变，变了就不做
   'POST /api/asks/run': ['admin', async c => {
     const { d, b, me, by } = c, id = intId(b.id), now = Date.now(), x = await d.one("SELECT route, args, say, by FROM asks WHERE id=? AND user=? AND state='ok' AND at>?", id, me.id, now - GOOD); if (!x) throw new Bad('没有批准，或者已经用过、过期了', 409);
     const r = routeOf(c, x.route), { b: body, q } = JSON.parse(x.args), cc = { ...c, b: body, url: at(c, q), approved: true }, a = await r[2].ask(cc); if (!a || a.say !== x.say) throw new Bad('申请以后情况变了，请重新申请', 409);
     if (!(await d.run("UPDATE asks SET state='used' WHERE id=? AND user=? AND state='ok' AND at>?", id, me.id, now - GOOD)).meta.changes) throw new Bad('没有批准，或者已经用过、过期了', 409);
-    let out; try { out = await r[1]({ ...cc, by: { ...by, ok: x.by } }); } catch (e) { if (e instanceof Bad) await d.run("UPDATE asks SET state='ok' WHERE id=? AND state='used'", id); throw e; } // 明确没做成的，批准还在；说不清的不还
+    let out; try { out = await r[1]({ ...cc, by: { ...by, ok: x.by } }); } catch (e) { if (e instanceof Bad) await d.run("UPDATE asks SET state='ok' WHERE id=? AND state='used' AND EXISTS(SELECT 1 FROM users WHERE id=asks.user AND role='admin' AND off=0) AND EXISTS(SELECT 1 FROM users WHERE name=asks.by AND root=1)", id); throw e; } // 明确没做成的，批准还在（申请的人还是管理员、批的人还是 root 才还）；说不清的不还
     await audit(d, by, '执行申请', `${x.say}，${x.by}批准`).run(); if (x.route.startsWith('POST') && !c.quiet.has(x.route)) c.loud(); return { ...out, route: x.route, q, ...(a.what ? { pass: await passFor(c, a.what) } : {}) };
   }, { sure: true }],
 };

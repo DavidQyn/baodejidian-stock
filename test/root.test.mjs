@@ -16,7 +16,7 @@ const ask = (c, route, x = {}) => c.post('/api/asks', { route, why: '测试', ..
 
 test('第一个账号就是 root；管理员、安全设置、恢复码、恢复备份只有 root 能动', async () => {
   assert.deepEqual(rootsNow(), ['老板']); assert.equal((await root.ok('/api/me')).root, true); assert.equal((await a.ok('/api/me')).root, false); assert.ok(!(await a.ok('/api/data')).me.caps.includes('root'));
-  const rules = (await a.ok('/api/rules')).rules; for (const [u, x] of [['/api/rules', rules], ['/api/recovery/new', {}], ['/api/recovery/ok', {}], ['/api/restore', { backup: 'x' }], ['/api/asks/decide', { id: 1, ok: true }], ['/api/root/ask', { kind: 'give', to: id('乙') }], ['/api/root/quit', {}], ['/api/root/drop', {}], ['/api/root/cancel', {}]]) assert.equal((await a.post(u, x)).s, 403, u);
+  const rules = (await a.ok('/api/rules')).rules; for (const [u, x] of [['/api/rules', rules], ['/api/recovery/new', {}], ['/api/recovery/ok', {}], ['/api/restore', { backup: 'x' }], ['/api/paper/company', { name: 'x' }], ['/api/asks/decide', { id: 1, ok: true }], ['/api/root/ask', { kind: 'give', to: id('乙') }], ['/api/root/quit', {}], ['/api/root/drop', {}], ['/api/root/cancel', {}]]) assert.equal((await a.post(u, x)).s, 403, u);
   for (const x of [{ name: '丙', role: 'admin', pass: a.fresh('丙', PASS) }, { id: id('乙'), role: 'staff' }, { id: id('乙'), role: 'admin', off: true }, { id: id('乙'), role: 'admin', pass: a.fresh('乙', PASS) }, { id: id('乙'), role: 'admin', otpReset: true }, { id: id('老板'), role: 'admin', pass: a.fresh('老板', PASS) }, { id: id('staff'), role: 'admin' }]) assert.equal((await a.post('/api/user', x)).s, 403, JSON.stringify(x));
   assert.equal((await a.post('/api/user', { id: id('甲'), role: 'staff' })).s, 400); for (const c of [staff, sales]) for (const u of ['/api/asks', '/api/root']) assert.equal((await c.get(u)).s, 403);
   await a.ok('/api/user', { name: '小工', role: 'viewer', pass: a.fresh('小工', PASS) }); await a.ok('/api/user', { id: id('小工'), role: 'viewer', pass: a.fresh('小工', 'again ' + PASS) }); // 建员工、重设员工密码照常
@@ -52,6 +52,12 @@ test('备份：批准一次能下完整一份，别人和下一次都不行；�
   const s = (await a.ok('/api/sessions')).sessions.find(x => x.ip4 === V), x = { id: s.id, made: s.made, net: true, hours: 24 }; assert.equal((await a.post('/api/session/kick', { ...x, at: ['1.1.1.1'], approved: true })).o.need, 'ask');
   await a.ok('/api/asks', { route: 'POST /api/session/kick', b: x, why: '陌生人' }); const k = (await rows(a))[0]; assert.match(k.say, /203\.0\.113\.9.*小工/); await root.ok('/api/asks/decide', { id: k.id, ok: true }); sql('DELETE FROM sessions WHERE rowid=?', s.id); await a.ok('/api/asks/run', { id: k.id }); assert.deepEqual(sql('SELECT net FROM blocks').map(r => r.net), [V]);
 });
+test('读联系方式：从哪里开始读都留记录；管理员删图纸要申请', async () => {
+  sql('DELETE FROM tries'); const c = new Client(); assert.equal((await c.login('sales', PASS)).s, 200);
+  for (const q of ['-1', '0.5', '999']) { sql("DELETE FROM alerts WHERE kind='contacts'"); const n = () => sql("SELECT count(*) n FROM audit WHERE act='读取全部客户联系方式'")[0].n, had = n(); await c.ok('/api/contacts?after=' + q); assert.equal(n(), had + 1, q); }
+  const cust = (await c.ok('/api/customer', { name: '示例图纸厂', key: key() })).id; sql("INSERT INTO drawings(id,customer,no,user,ts) VALUES(77,?,'T-77','x',1)", cust); const no = await a.post('/api/drawing/delete', { id: 77 }); assert.equal(no.o.need, 'ask'); assert.match(no.o.say, /T-77.*示例图纸厂/);
+  await a.ok('/api/asks', { route: 'POST /api/drawing/delete', b: { id: 77 }, why: '传错了' }); const i = (await rows(a))[0].id; await root.ok('/api/asks/decide', { id: i, ok: true }); await a.ok('/api/asks/run', { id: i }); assert.equal(sql('SELECT 1 x FROM drawings').length, 0);
+});
 test('root：加第二个、最多两个、去掉、退出、最后一个不能退', async () => {
   const say = (c, u, x = {}) => c.post('/api/root/' + u, x); assert.equal((await say(root, 'quit')).s, 409); assert.equal((await say(root, 'ask', { kind: 'add', to: id('sales') })).s, 409); assert.equal((await say(root, 'ask', { kind: 'add', to: id('老板') })).s, 400);
   await root.ok('/api/root/ask', { kind: 'add', to: id('甲') }); assert.equal((await say(root, 'ask', { kind: 'add', to: id('乙') })).s, 409); assert.equal((await say(b, 'answer', { ok: true })).s, 404); assert.deepEqual(rootsNow(), ['老板']); await a.ok('/api/root/answer', { ok: false }); assert.equal((await say(a, 'answer', { ok: true })).s, 404);
@@ -68,4 +74,23 @@ test('移交：对方答应才算，原来的 root 马上变管理员，旧恢�
   await root.ok('/api/root/ask', { kind: 'give', to: id('乙') }); const { recovery: now } = await b.ok('/api/root/answer', { ok: true }); assert.deepEqual(rootsNow(), ['乙']); assert.equal((await root.ok('/api/me')).root, false); assert.equal((await root.post('/api/recovery/new', {})).s, 403); assert.equal((await root.post('/api/asks/decide', { id: 1, ok: true })).s, 403);
   assert.ok((await root.ok('/api/notices')).rows.some(n => n.id.startsWith('alert:root:'))); await root.ok('/api/customers'); const x = new Client(); sql('DELETE FROM tries'); assert.equal((await x.post('/api/recover', { name: '乙', recovery: was, pass: x.fresh('乙', PASS) })).s, 400); assert.equal((await x.post('/api/recover', { name: '老板', recovery: now, pass: x.fresh('老板', PASS) })).s, 404);
   await x.ok('/api/recover', { name: '乙', recovery: now, pass: x.fresh('乙', PASS) }); assert.deepEqual(rootsNow(), ['乙']); sql('UPDATE users SET root=0'); await x.ok('/api/recover', { name: '老板', recovery: now, pass: x.fresh('老板', PASS) }); assert.deepEqual(rootsNow(), ['老板']);
+});
+let yi;
+test('root 自己走了以后旧恢复码马上停用；路上的恢复请求不算；换码会提醒另一位', async () => {
+  sql('DELETE FROM tries'); sql('UPDATE users SET otp_step=0'); const boss = new Client(); assert.equal((await boss.login('老板', PASS)).s, 200); await boss.otp('老板'); yi = new Client(); assert.equal((await yi.login('乙', PASS)).s, 200); await yi.otp('乙');
+  const { recovery: code } = await boss.ok('/api/recovery/new', {}), x = new Client(), save = (name, recovery) => x.post('/api/recover', { name, recovery, pass: x.fresh(name, PASS) });
+  await boss.ok('/api/root/ask', { kind: 'add', to: id('乙') }); await yi.ok('/api/root/answer', { ok: true }); assert.deepEqual(rootsNow().sort(), ['乙', '老板'].sort());
+  await yi.ok('/api/root/quit', {}); assert.equal((await save('老板', code)).s, 403); await boss.ok('/api/recovery/ok', {}); assert.ok((await boss.ok('/api/notices')).rows.some(n => n.id === 'recovery')); // 没换新的以前，点了“抄好了”也一直提醒
+  await boss.ok('/api/root/ask', { kind: 'add', to: id('乙') }); await yi.ok('/api/root/answer', { ok: true }); const { recovery: two } = await yi.ok('/api/recovery/new', {}); await yi.ok('/api/recovery/ok', {}); assert.ok((await boss.ok('/api/notices')).rows.some(n => /乙重新生成了恢复码/.test(n.text)));
+  await boss.ok('/api/root/ask', { kind: 'drop', to: id('乙') }); await yi.ok('/api/root/answer', { ok: true }); assert.equal((await save('老板', two)).s, 403); assert.deepEqual(rootsNow(), ['老板']);
+  const { recovery: three } = await boss.ok('/api/recovery/new', {}); await boss.ok('/api/recovery/ok', {}); assert.ok(!(await boss.ok('/api/notices')).rows.some(n => n.id === 'recovery')); assert.equal((await save('乙', three)).s, 404); assert.equal((await save('老板', three)).s, 200);
+});
+test('申请：root 能收回批准；走了的 root 批过的作废；对方没回应前不能踢他；成为 root 时别处的登录都退出', async () => {
+  sql('DELETE FROM tries'); sql('UPDATE users SET otp_step=0'); const boss = new Client(); assert.equal((await boss.login('老板', PASS)).s, 200); await boss.otp('老板'); await boss.ok('/api/user', { name: '戊', role: 'admin', pass: boss.fresh('戊', 'first ' + PASS) }); const wu = await join('戊', 'first ' + PASS); await wu.otp('戊');
+  const go = async () => { await wu.ok('/api/asks', { route: 'GET /api/backup', why: '测试' }); return (await rows(wu))[0].id; }, ok = (c, i) => c.ok('/api/asks/decide', { id: i, ok: true }), state = async i => (await rows(wu)).find(r => r.id === i).state;
+  let i = await go(); await ok(boss, i); await boss.ok('/api/asks/cancel', { id: i }); assert.equal(await state(i), 'off'); assert.equal((await wu.post('/api/asks/run', { id: i })).s, 409); assert.ok(sql("SELECT 1 x FROM audit WHERE act='收回批准' AND detail LIKE '戊：%'").length);
+  sql("UPDATE users SET otp_step=0"); sql('DELETE FROM tries'); const { codeAt } = await import('./helper.mjs'), far = new Client(); assert.equal((await far.login('乙', PASS, undefined, codeAt(yi.secret))).s, 200);
+  await boss.ok('/api/root/ask', { kind: 'add', to: id('乙') }); await yi.ok('/api/root/answer', { ok: true }); assert.equal((await far.get('/api/me')).s, 401); assert.equal((await yi.ok('/api/me')).root, true);
+  i = await go(); await ok(yi, i); await boss.ok('/api/root/ask', { kind: 'drop', to: id('乙') }); const s = (await boss.ok('/api/sessions')).sessions.find(x => x.name === '乙'); assert.equal((await boss.post('/api/session/kick', { id: s.id, made: s.made })).s, 409);
+  sql('UPDATE sessions SET sure=0 WHERE user=?', id('乙')); await yi.ok('/api/root/refuse', {}); assert.equal(rootsNow().length, 2); sql('UPDATE sessions SET sure=?', Date.now()); await yi.ok('/api/root/quit', {}); assert.equal(await state(i), 'off'); assert.equal((await wu.post('/api/asks/run', { id: i })).s, 409);
 });
