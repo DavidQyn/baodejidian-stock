@@ -1,0 +1,66 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// 导入“进料、发货统计表”。Excel 在浏览器里读，这里只收整理好的物料和单据，一次全部写入，也能整批撤回
+import { Bad, audit, day, intId, isErr, keyOf, list, milli, noPrefix, text, today } from './lib.js';
+
+export const schema = [['sheets-1', [
+  `CREATE TABLE sheets(id INTEGER PRIMARY KEY, name TEXT NOT NULL, party TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', docs INTEGER NOT NULL, items INTEGER NOT NULL, user TEXT NOT NULL, ts INTEGER NOT NULL, key TEXT UNIQUE NOT NULL)`,
+  // imp：哪一次导入带进来的，撤回时用
+  `ALTER TABLE docs ADD COLUMN imp INTEGER`, `ALTER TABLE items ADD COLUMN imp INTEGER`,
+  `CREATE INDEX docs_imp ON docs(imp) WHERE imp IS NOT NULL`, `CREATE INDEX items_imp ON items(imp) WHERE imp IS NOT NULL`,
+]]];
+export const tables = ['sheets'];
+
+const KINDS = { in: ['客户来料', '其他入库'], out: ['成品发货', '报废'], count: ['盘点调整'] }, TWO = { in: 'RK', out: 'CK', count: 'PD' };
+const party = b => text(b.party, '客户', 60, true, 'party');
+const keys = v => (Array.isArray(v) && v.length <= 4000 ? v.map(keyOf) : list(null, 0, '表格'));
+
+export const routes = {
+  'GET /api/sheets': ['stock.w', async ({ d }) => ({ rows: await d.all('SELECT id,name,party,note,docs,items,user,ts FROM sheets ORDER BY id DESC LIMIT 50') })],
+  // 导入以前先问：哪些行以前导过；以前导过、这次表里却没有了的有哪些；这些物料现在有多少
+  'POST /api/sheets/check': ['stock.w', async ({ d, b }) => {
+    const k = JSON.stringify(keys(b.keys)), codes = JSON.stringify((Array.isArray(b.codes) ? b.codes : []).slice(0, 2000).map(String)), [have, gone, qty] = await d.batch([
+      d.q('SELECT key FROM docs WHERE key IN (SELECT value FROM json_each(?))', k),
+      d.q('SELECT d.no, d.date, d.type, d.note FROM docs d JOIN sheets s ON s.id=d.imp WHERE s.party=? AND d.key NOT IN (SELECT value FROM json_each(?)) ORDER BY d.date, d.id LIMIT 50', party(b), k),
+      d.q('SELECT code, name, qty, off, imp FROM items WHERE code IN (SELECT value FROM json_each(?))', codes)]);
+    return { have: have.results.map(r => r.key), gone: gone.results, items: qty.results.map(r => ({ ...r, qty: r.qty / 1000, off: !!r.off, imp: r.imp != null })) };
+  }],
+  // items：[[编码, 名称, 规格]]；docs：[[类型, 种类, 日期, 备注, 编号, [[第几种物料, 数量]]]]，按要记账的先后排好
+  'POST /api/sheets': ['stock.w', async ({ d, b, me, by }) => {
+    const key = keyOf(b.key), who = party(b), name = text(b.name, '文件名', 120, true), note = text(b.note, '没导入的说明', 1000); if (await d.one('SELECT 1 x FROM sheets WHERE key=?', key)) return { again: true };
+    const items = list(b.items, 1000, '物料').map(x => [text(x?.[0], '编码', 40, true), text(x?.[1], '名称', 80, true), text(x?.[2], '规格', 120)]), lines = [];
+    const docs = list(b.docs, 3000, '单据').map(x => {
+      const [type, kind, date, note, k, ls] = Array.isArray(x) ? x : []; if (typeof type !== 'string' || !Object.hasOwn(KINDS, type) || !KINDS[type].includes(kind)) throw new Bad('单据类型不对，请刷新页面');
+      const id = keyOf(k), s = type === 'in' ? 1 : -1; for (const l of list(ls, 30, '单据')) { const i = l?.[0]; if (!Number.isInteger(i) || i < 0 || i >= items.length) throw new Bad('物料对不上，请刷新页面'); lines.push([id, items[i][0], s * milli(l[1], '数量')]); }
+      return [noPrefix(TWO[type], day(date)), type, kind, date, text(note, '备注', 300), id];
+    });
+    if (lines.length > 12000) throw new Bad('一次最多 12000 个数量，请分几次导');
+    const mine = '(SELECT id FROM sheets WHERE key=?)';
+    try {
+      await d.batch([
+        d.q('INSERT INTO sheets(name,party,note,docs,items,user,ts,key) VALUES(?,?,?,?,0,?,?,?)', name, who, note, docs.length, me.name, Date.now(), key),
+        d.q(`INSERT INTO items(code,name,spec,cat,unit,owner,note,imp) SELECT value->>0, value->>1, value->>2, '客供料', '件', ?, '', ${mine} FROM json_each(?) WHERE 1 ORDER BY key ON CONFLICT(code) DO NOTHING`, who, key, JSON.stringify(items)),
+        d.q(`UPDATE sheets SET items=(SELECT count(*) FROM items WHERE imp=sheets.id) WHERE key=?`, key),
+        // 单号接着那一天已有的往下排
+        d.q(`INSERT INTO docs(no,type,kind,date,party,note,user,ts,key,imp) SELECT p || printf('%03d', COALESCE((SELECT MAX(CAST(substr(no,12) AS INTEGER)) FROM docs WHERE no>=p AND no<p || ':'),0) + n), j->>1, j->>2, j->>3, ?, j->>4, ?, ?, j->>5, ${mine}
+          FROM (SELECT key k, value j, value->>0 p, row_number() OVER (PARTITION BY value->>0 ORDER BY key) n FROM json_each(?)) ORDER BY k`, who, me.name, Date.now(), key, JSON.stringify(docs)),
+        d.q('INSERT INTO lines(doc,item,qty) SELECT d.id, i.id, j.value->>2 FROM json_each(?) j CROSS JOIN docs d ON d.key=j.value->>0 CROSS JOIN items i ON i.code=j.value->>1 ORDER BY j.key', JSON.stringify(lines)),
+        d.guard(`(SELECT count(*) FROM lines WHERE doc IN (SELECT id FROM docs WHERE imp=${mine}))=?`, key, lines.length),
+        audit(d, by, '导入统计表', `${name}，${docs.length} 张单`),
+      ]);
+    } catch (e) {
+      if (isErr(e, 'sheets.key')) return { again: true }; if (isErr(e, 'docs.key')) throw new Bad('有些行刚刚导过了，请重新选一次文件', 409);
+      if (isErr(e, 'STOCK_SHORT')) throw new Bad('有物料发货比进料多，一行都没有导入。请重新选一次文件核对', 409); if (isErr(e, 'STOCK_OFF')) throw new Bad('有物料已经停用，请先启用再导', 409); throw e;
+    }
+    return { n: docs.length };
+  }],
+  // 整批撤回：这批带来的单据、物料都删掉，数量退回去。后来又动过这些物料的不能撤，不然账就乱了
+  'POST /api/sheets/undo': ['admin', async ({ d, b, by }) => {
+    const id = intId(b.id), s = await d.one('SELECT name, docs FROM sheets WHERE id=?', id); if (!s) throw new Bad('已经撤回了', 404);
+    const docs = `SELECT id FROM docs WHERE imp=${id}`, its = `SELECT DISTINCT item FROM lines WHERE doc IN (${docs})`, later = `SELECT l.doc FROM lines l WHERE l.item IN (${its}) AND l.id>(SELECT max(id) FROM lines WHERE doc IN (${docs})) AND l.doc NOT IN (${docs})`;
+    const x = await d.one(`SELECT no, date, imp FROM docs WHERE id IN (${later}) ORDER BY id DESC LIMIT 1`); if (x) throw new Bad(x.imp ? '后面还导过一次，请先撤回后面那次' : `这些物料后来又有出入库（${x.no}），不能整批撤回。请在出入库记录里一张一张冲销`, 409);
+    try {
+      await d.batch([d.guard(`NOT EXISTS(${later})`), d.q(`UPDATE items SET qty=qty-(SELECT sum(l.qty) FROM lines l WHERE l.item=items.id AND l.doc IN (${docs})) WHERE id IN (${its})`),
+        d.q(`DELETE FROM lines WHERE doc IN (${docs})`), d.q('DELETE FROM docs WHERE imp=?', id), d.q('DELETE FROM items WHERE imp=?', id), d.q('DELETE FROM sheets WHERE id=?', id), audit(d, by, '撤回导入', `${s.name}，${s.docs} 张单`)]);
+    } catch (e) { if (isErr(e, 'FOREIGN KEY') || isErr(e, 'guard') || isErr(e, 'CHECK')) throw new Bad('这批物料已经用在订单、报价或别的单据里了，不能整批撤回', 409); throw e; } return {};
+  }, { sure: true }],
+};
