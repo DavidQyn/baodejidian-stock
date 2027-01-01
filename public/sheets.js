@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // 导入“进料、发货统计表”：一张分表一个型号，左边进料、右边发货。先预览对数，点确认才写进库存，可以整批撤回
 'use strict';
-const SH = { rows: null, book: null, name: '', party: '', look: null, keys: new Map() };
-ON_LOGOUT.push(() => Object.assign(SH, { rows: null, book: null, name: '', party: '', look: null, keys: new Map() }));
+const SH = { rows: null, raw: null, maps: new Map(), book: null, name: '', party: '', look: null, keys: new Map() };
+ON_LOGOUT.push(() => Object.assign(SH, { rows: null, raw: null, maps: new Map(), book: null, name: '', party: '', look: null, keys: new Map() }));
 PAGES[0][1].push(['sheets', '导入统计表', 2]); NOTE_KIND.sheets = '导入';
 const loadSheets = fetchInto('/api/sheets', r => { SH.rows = r.rows || []; }, 'sheets');
 const shSum = (m, k, q) => m.set(k, (m.get(k) || 0) + q), shWords = m => [...m].filter(x => x[1]).map(([k, q]) => `${k} ${fmt(q)}`).join('，');
@@ -15,12 +15,12 @@ function readSheet(s) {
   if (h < 0 || !/进料/.test((R[h - 1] || []).map(shText).join(''))) return { name, skip: '不是进料发货表' };
   const heads = Array.from(R[h], shText), note = heads.indexOf('备注'), n = (note - 1) / 2, parts = heads.slice(1, 1 + n); if (note < 3 || !Number.isInteger(n) || parts.some((p, i) => p !== heads[1 + n + i])) return { name, skip: '', bad: '表头看不懂：进料和发货两边的零件要一样，最后一列是“备注”' };
   const base = name.replace(/进料发货单\s*\d*$/, '').trim(), kind = /[（(](.+?)[）)]/.exec(base)?.[1] || '', model = base.replace(/[（(].*?[）)]/g, '').trim() || base, code = (model + kind.replace(/[、，,\s]/g, '')).slice(0, 24);
-  const x = { name, model, kind, code, parts: parts.filter(Boolean), rows: [], mode: 'yes', why: '', errors: [], totalOk: null }, sum = Array(2 * n).fill(0); let last = '';
+  const x = { name, model, kind, code, parts: parts.filter(Boolean), rows: [], mode: 'yes', why: '', errors: [], totalOk: null, fixes: {} }, sum = Array(2 * n).fill(0); let last = '';
   for (let i = h + 1; i < R.length; i++) {
-    const r = R[i] || [], a = shText(r[0]), line = i + 1; if (a === '合计') { const t = r.slice(1, 1 + 2 * n).map(v => Number(v) || 0); x.totalOk = sum.every((q, k) => Math.abs(q - (t[k] || 0)) < 1e-6); break; }
-    const date = xlDay(r[0], s.old), memo = shText(r[note]), w = { sheet: x, line, date, note: memo, in: new Map(), out: new Map(), on: true, why: [] }; if (a && !date && typeof r[0] !== 'number' && /[作做]废/.test(a)) x.dead = a; if (date) last = date;
+    const r = R[i] || [], a = shText(r[0]), line = r.line || i + 1; if (a === '合计') { const t = r.slice(1, 1 + 2 * n).map(v => Number(v) || 0); x.totalOk = sum.every((q, k) => Math.abs(q - (t[k] || 0)) < 1e-6); break; }
+    const got = tdDay(r[0], s.old, last.slice(0, 4)), date = got.day, memo = shText(r[note]), w = { sheet: x, line, date, note: memo, in: new Map(), out: new Map(), on: true, why: [] }; if (a && !date && typeof r[0] !== 'number' && /[作做]废/.test(a)) x.dead = a; if (date) last = date; if (got.fixed) (x.fixes.date ??= []).push(line); if (got.guess || r.guess) w.why.push(`没写年份，先按 ${date.slice(0, 4)} 年记`);
     for (let c = 0; c < 2 * n; c++) {
-      const v = r[1 + c]; if (v === undefined || shText(v) === '') continue; const q = Number(v), p = parts[c % n];
+      const v = r[1 + c]; if (v === undefined || shText(v) === '') continue; const t = tdNum(v), q = t.n, p = parts[c % n]; if (q === null) continue; if (t.fixed && typeof v === 'string' && !/^\d+(\.\d+)?$/.test(shText(v))) (x.fixes.num ??= []).push(line);
       if (!p || !Number.isFinite(q) || q < 0 || Math.abs(q * 1000 - Math.round(q * 1000)) > 1e-6) { x.errors.push(`第 ${line} 行的“${shText(v).slice(0, 20)}”不是数量`); continue; }
       if (q) { shSum(c < n ? w.in : w.out, p, q); sum[c] += q; }
     }
@@ -40,8 +40,8 @@ function readChoice(sheets) {
   } return m;
 }
 const shSign = (w, t) => `${t}|${w.date}|${[...w[t]].map(([p, q]) => p + q).sort().join('|')}`;
-function readBook(sheets) {
-  const all = sheets.map(readSheet), use = all.filter(x => x.rows), pick = readChoice(sheets), seen = new Map();
+function readBook(sheets, maps) {
+  const tidy = tidyBook(sheets, maps), all = tidy.sheets.map(readSheet), use = all.filter(x => x.rows), pick = readChoice(sheets), seen = new Map();
   for (const x of use) for (const w of x.rows) for (const t of ['in', 'out']) if (w[t].size > 1) { const k = shSign(w, t); seen.set(k, [...(seen.get(k) || []), w]); }
   // 两张表里日期、零件、数量都一样：有凭据说明是同一笔的，只留一笔；没凭据的只提醒
   for (const g of seen.values()) for (const w of g) {
@@ -49,7 +49,7 @@ function readBook(sheets) {
     const pre = z => /预投料/.test(z.sheet.name), drop = (/预投料/.test(w.note) && pre(o)) || pick.get(w.sheet.name) === false; if (drop) { w.on = false; w.why.push(at + '，同一笔只记一次'); } else if (w.in.size > 1 && o.on) w.why.push(at + '，看看是不是重复登记');
   }
   for (const x of use) { if (x.mode === 'yes' && pick.get(x.name) === false) { x.mode = 'level'; x.why = '总表里写着不计入'; } if (x.errors.length) x.mode = 'no'; }
-  const b = { sheets: use, skipped: all.filter(x => !x.rows) };
+  const b = { sheets: use, skipped: all.filter(x => !x.rows), infos: [...tidy.infos, ...use.filter(x => Object.keys(x.fixes).length && !tidy.sheets.find(s => s.name === x.name)?.from).map(x => ({ name: x.name, say: [], fixes: x.fixes, lost: [] }))] };
   // 发货比进料多的记不进去：注明是别处的料的，先不记
   for (let again = true; again;) { again = false; const left = shPlan(b).left; for (const x of use) if (x.mode !== 'no') for (const w of x.rows) if (w.on && /预投料/.test(w.note) && [...w.out.keys()].some(p => left.get(`${x.code}-${p}`) < 0)) { w.on = false; w.why.push('用的是别的表的料，这张表里没有进料，记不进去'); again = true; } }
   return b;
@@ -113,7 +113,7 @@ const shCheck = (w, i) => shBox(w.on, `data-sh-row="${i}" aria-label="导入${es
 const shOdd = () => SH.book.sheets.flatMap(x => x.rows).filter(w => w.why.length);
 VIEW.sheets = () => {
   if (!SH.rows) queueMicrotask(loadSheets); const b = SH.book;
-  const pick = card('选文件', stack(dropBox('sheet', '.xlsx', '只收一个 .xlsx 文件，最大 20 MB', SH.name), small('文件只在您的浏览器里读，不上传。同一份表以后加了记录，可以再导一次，导过的会自动跳过。')));
+  const pick = card('选文件', stack(dropBox('sheet', '.xlsx', '只收一个 .xlsx 文件，最大 20 MB', SH.name), small('文件只在您的浏览器里读，不上传。同一份表以后加了记录，可以再导一次，导过的会自动跳过。'), `<div>${btn('下载标准模板', 'sheet-template', { kind: 'link inline' })}${small('表头叫法不同、日期写成文字、数量带单位的表也能读，会先整理再给您看。')}</div>`));
   return head('把进料、发货统计表（.xlsx）里的记录放进库存。先预览对数，确认了才写进去。', '') + (b ? section(pick) + shPreview(b) : section(two(pick, card('导入日志', SH.rows && !SH.rows.length ? '还没有导入过。导过的文件会记在这里，可以整批撤回。' : table('导入日志', [{ t: '时间', td: 'pf-m-nowrap', c: x => stamp(x.ts) }, { t: '文件', td: 'pf-m-break-word', c: x => `${esc(x.name)}${small(esc(x.party))}${x.note ? `<div>${btn('看没导入的', 'sheet-note', { kind: 'link inline', data: { id: x.id } })}</div>` : ''}` }, { t: '导了', td: 'pf-m-nowrap', c: x => `${fmt(x.docs)} 张单${x.items ? small(`新建 ${fmt(x.items)} 种物料`) : ''}` }, { t: '跳过', td: 'pf-m-nowrap', c: x => (x.skip ? `${fmt(x.skip)} 张` : '没有') }, { t: '谁导的', td: 'pf-m-nowrap', c: x => esc(x.user) }, { t: '状态', td: 'pf-m-nowrap', c: x => (x.undone ? label('已撤回') + small(stamp(x.undone)) + small(esc(x.undone_by)) : status('在用', 'success')) }, { say: '操作', td: 'pf-m-nowrap', c: x => (can('admin') && !x.undone ? btn('撤回', 'sheet-undo', { kind: 'link inline danger', data: { id: x.id } }) : '') }],
       SH.rows, { none: '' })))));
 };
@@ -129,12 +129,33 @@ function shPreview(b) {
     card(`这次导 ${fmt(fresh.length)} 张单${skip ? `，跳过 ${fmt(skip)} 张` : ''}`, stack(`<form class="pf-v6-c-form pf-m-limit-width" novalidate>${field('party', '客户', { need: 1, value: SH.party, help: '这份表是哪个客户的。单据和物料上都会写上。', attrs: 'maxlength="60" data-sh-party autocomplete="off"' })}</form>`,
     `表里一共 ${fmt(p.docs.length)} 张单，${fmt(p.items.length)} 种物料。下面是整张表的合计，可以和原表对。`,
     table('按零件合计', [{ t: '零件', c: r => esc(r[0]) }, { t: '进料', c: r => digits(r[1].in) }, { t: '发货和报废', c: r => digits(r[1].out) }, { t: '盘平', tip: '账面剩下、实际已经没有的，用一张盘点单减掉。', c: r => digits(r[1].count) }, { t: '未发', tip: '导入以后的库存就是这个数。', c: r => `<strong>${digits(parts.get(r[0]) || 0)}</strong>` }], [...from], { none: '没有要导入的' })))))
-    + shDup(dup)
+    + shTidy(b) + shDup(dup)
     + (odd.length ? section(card(`这 ${odd.length} 行请看一眼`, stack(`<p>没打勾的不导入。觉得不对就改过来，下面的数会跟着变。</p>`, table('要看的行', [{ t: '导入', c: w => shCheck(w, odd.indexOf(w)) }, { t: '在哪', mod: 'pf-m-width-25', c: w => `${esc(w.sheet.name)}${small(`第 ${w.line} 行，${w.date || '没有日期'}`)}` }, { t: '内容', c: w => esc([w.in.size && '进料 ' + shWords(w.in), w.out.size && '发货 ' + shWords(w.out)].filter(Boolean).join('；')) + (w.note ? small(esc(w.note)) : '') }, { t: '为什么', c: w => esc(w.why.join('；')) }], odd, { grid: 'lg' })))) : '')
     + section(card('每张分表', stack(table('分表', [{ t: '分表', c: x => `${esc(x.name)}${small(`${x.rows.length} 行${x.why ? '，' + esc(x.why) : ''}`)}` }, { t: '未发', c: x => esc(shWords(x.rest)) || '没有' }, { t: '原表合计', tip: '把每一行重新加一遍，和表里“合计”那一行比。', c: x => (x.totalOk === null ? '没有合计行' : x.totalOk ? status('一致', 'success') : status('合计公式有误，按明细算', 'warning')) },
       { t: '怎么导', mod: 'pf-m-width-20', c: x => selectBox(SH_MODE, x.mode, `data-sh-mode="${b.sheets.indexOf(x)}" aria-label="${esc(x.name)}怎么导" ${x.errors.length ? 'disabled' : ''}`) }], b.sheets, { grid: 'lg', none: empty('没有找到进料发货表', '分表的表头要有：日期、零件、备注，上面一行写着“进料”。', '', { size: 'pf-m-sm' }) }),
       b.skipped.length ? small(`没有读的表：${esc(b.skipped.map(x => `${x.name}（${x.skip || '读不了'}）`).join('，'))}`) : '')))
     + section(actions([btn('确认导入', 'sheet-go', { kind: 'primary', attrs: !fresh.length || wait.length || p.alien.length ? 'disabled' : '' }), btn('取消', 'sheet-no', { kind: 'link' })]), 'pf-m-sticky-bottom');
+}
+// 自动整理了什么、哪些行认不出、哪些分表要人指定列
+const shMany = a => ((l = [...new Set(a)]) => `第 ${l.slice(0, 5).join('、')} 行${l.length > 5 ? ` 等 ${l.length} 行` : ''}`)();
+function shTidy(b) {
+  const T = b.infos, lost = T.flatMap(t => t.lost.map(x => ({ ...x, name: t.name }))), ask = SH.raw.filter(s => b.skipped.some(x => x.name === s.name.trim() && x.skip !== '模板') && s.rows.filter(Boolean).length > 2); if (!T.length && !ask.length) return '';
+  const done = T.map(t => `<li><strong>${esc(t.name)}</strong>${small([...t.say, ...Object.entries(t.fixes).map(([k, l]) => `${TD_SAY[k]}：${shMany(l)}`)].map(esc).join('<br>') || '没有改动')}</li>`).join('');
+  return section(card('格式整理', stack(T.length ? `<ul class="pf-v6-c-list pf-m-plain" role="list">${done}</ul>` : '',
+    lost.length ? stack(alertBox('warning', `有 ${lost.length} 行认不出，没有算进来`, '请在 Excel 里改好再选一次，或者确认这几行不用导。'), table('认不出的行', [{ t: '在哪', mod: 'pf-m-width-25', c: x => `${esc(x.name)}${small(`第 ${x.line} 行`)}` }, { t: '为什么', c: x => esc(x.why) }, { t: '原来写的', c: x => esc(x.text) }], lost.slice(0, 50), { none: '' }), lost.length > 50 ? small('只列出前 50 行。') : '') : '',
+    ask.length ? `<div>这几张分表没有读，要是里面有进料发货，请指定哪一列是什么：${ask.slice(0, 20).map(s => btn(s.name, 'sheet-map', { kind: 'link inline', data: { n: SH.raw.indexOf(s) } })).join('，')}</div>` : '',
+    T.length && b.sheets.length ? `<div>${btn('下载整理好的表', 'sheet-tidied', { kind: 'secondary' })}</div>` : '')));
+}
+// 手工指定列
+function shMap(s) {
+  const first = s.rows.findIndex(r => r && r.filter(v => tdText(v)).length > 2), old = SH.maps.get(s.name), auto = old || tdFind(s.rows) || { h: Math.max(0, first), c: {} }, letter = i => (i > 25 ? String.fromCharCode(64 + Math.floor(i / 26)) : '') + String.fromCharCode(65 + i % 26);
+  const show = (v, r) => tdText(typeof v === 'number' && xlDay(v, s.old) && r ? xlDay(v, s.old) : v).slice(0, 12), opts = h => { const wide = Math.min(40, Math.max(0, ...s.rows.slice(h, h + 20).map(r => r?.length || 0))), next = s.rows.slice(h + 1).find(r => r?.some(v => tdText(v))) || []; return [['', '没有这一列'], ...Array.from({ length: wide }, (_, i) => [i, `${letter(i)} 列：${show(s.rows[h]?.[i]) || '（空）'}${show(next[i], 1) ? `，例如 ${show(next[i], 1)}` : ''}`])]; };
+  const F = [['date', '日期', 1], ['model', '型号', 0, '没有的话，用分表的名字当型号。'], ['part', '零件', 1], ['in', '进料数量', 0], ['out', '发货数量', 0], ['note', '备注', 0]], body = (h, c) => F.map(([k, t, need, help]) => field(k, t, { need, help, options: opts(h), value: c[k] ?? '' })).join('');
+  const L = formModal(`“${s.name}”哪一列是什么`, `${field('head', '表头在第几行', { need: 1, type: 'number', value: auto.h + 1, attrs: 'min="1" max="50" step="1"' })}<div class="pf-v6-c-form" data-map>${body(auto.h, auto.c)}</div>`, '按这样读', async (v, f, box) => {
+    const c = Object.fromEntries(F.filter(([k]) => v[k] !== '').map(([k]) => [k, Number(v[k])])); if (c.in === undefined && c.out === undefined) throw Object.assign(new Error('进料数量和发货数量，至少要选一列'), { field: 'in' }); if (new Set(Object.values(c)).size !== Object.keys(c).length) throw new Error('有两项选了同一列，请检查');
+    SH.maps.set(s.name, { h: Number(v.head) - 1, c }); SH.book = readBook(SH.raw, SH.maps); SH.look = null; close(box); draw(); await shLook(); draw();
+  });
+  $('[name=head]', L.el).addEventListener('change', e => { const h = Math.min(50, Math.max(1, Math.round(Number(e.target.value)) || 1)) - 1; e.target.value = h + 1; $('[data-map]', L.el).innerHTML = body(h, tdFind([...Array(h), s.rows[h]])?.c || {}); });
 }
 const shWhat = ls => ls.slice(0, 6).map(([c, q]) => `${c.slice(c.indexOf('-') + 1)} ${fmt(q)}`).join('，');
 function shDup(dup) {
@@ -145,7 +166,7 @@ function shDup(dup) {
 // 选好文件以后，readFile 会叫到这里
 async function sheetFile(f, buf) {
   if (!/\.xlsx$/i.test(f.name)) return toast('danger', '请选 .xlsx 文件。.xls 请先在 Excel 里另存为 .xlsx');
-  try { const s = await readXlsx(buf); SH.book = readBook(s); SH.look = null; SH.name = f.name; SH.party = /^(.{2,20}?)进料/.exec(f.name)?.[1] || ''; draw(); await shLook(); } catch (e) { SH.book = null; SH.name = ''; toast('danger', e.message); } draw();
+  try { const s = await readXlsx(buf); SH.raw = s; SH.maps = new Map(); SH.book = readBook(s); SH.look = null; SH.name = f.name; SH.party = /^(.{2,20}?)进料/.exec(f.name)?.[1] || ''; draw(); await shLook(); } catch (e) { SH.book = SH.raw = null; SH.name = ''; toast('danger', e.message); } draw();
 }
 document.addEventListener('change', e => {
   const d = e.target.dataset; if (!d || page !== 'sheets' || !SH.book) return;
@@ -157,9 +178,10 @@ document.addEventListener('change', e => {
 });
 document.addEventListener('input', e => { if (e.target.dataset?.shParty !== undefined) SH.party = e.target.value; });
 // 哪些没导入，跟着这次导入存下来，以后好查
-const shLeft = b => [...b.sheets.filter(x => x.mode === 'no').map(x => `“${x.name}”整张（${x.why || x.errors[0] || '选了不导入'}）`), ...b.sheets.filter(x => x.mode !== 'no').flatMap(x => x.rows.filter(w => !w.on).map(w => `“${x.name}”第 ${w.line} 行（${w.why[0] || '选了不导入'}）`))].join('；').slice(0, 1000);
+const shLeft = b => [...b.sheets.filter(x => x.mode === 'no').map(x => `“${x.name}”整张（${x.why || x.errors[0] || '选了不导入'}）`), ...b.sheets.filter(x => x.mode !== 'no').flatMap(x => x.rows.filter(w => !w.on).map(w => `“${x.name}”第 ${w.line} 行（${w.why[0] || '选了不导入'}）`)), ...b.infos.flatMap(t => t.lost.map(x => `“${t.name}”第 ${x.line} 行（${x.why}）`))].join('；').slice(0, 1000);
 const shKey = async s => 'sheet-' + Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s))).slice(0, 20), x => x.toString(16).padStart(2, '0')).join('');
 Object.assign(ACT, {
+  'sheet-template': () => saveBlob(tdTemplate(), '进料发货标准模板.xlsx'), 'sheet-tidied': () => saveBlob(writeXlsx([{ name: '进料发货', widths: TD_WIDTH, days: 0, rows: [TD_COLS, ...tdRows(SH.book)] }]), `整理好的-${SH.name}`), 'sheet-map': b => shMap(SH.raw[b.dataset.n]),
   'sheet-no'() { Object.assign(SH, { book: null, look: null, name: '', party: '' }); draw(); },
   'sheet-take'(b) { for (const [d] of SH.dup) (d.w.take ??= {})[d.type] = b.dataset.v === '1'; keepFocus(draw); },
   async 'sheet-go'(b) {

@@ -9,7 +9,7 @@ import { boot, key } from './helper.mjs';
 const src = f => readFileSync(new URL('../public/' + f, import.meta.url), 'utf8');
 function page(today = '2026-12-31') {
   const c = vm.createContext({ document: { addEventListener() {} }, ON_LOGOUT: [], PAGES: [['', []]], NOTE_KIND: {}, ACT: {}, VIEW: {}, fetchInto: () => 0, fmt: String, D: { today } });
-  vm.runInContext(src('xlsx.js') + src('sheets.js') + ';globalThis.T={shSame,readBook,shPlan,shOrder,shLeft,xlDay,shWords}', c); return c.T;
+  vm.runInContext(src('xlsx.js') + src('tidy.js') + src('sheets.js') + ';globalThis.T={shSame,readBook,shPlan,shOrder,shLeft,xlDay,shWords,tdDay,tdNum,tdRows}', c); return c.T;
 }
 const P = ['甲件', '乙件'], day = n => 46000 + n, sheet = (name, rows, sum) => ({ name, old: false, rows: [[name], ['', '进料', , '发货'], ['日期', ...P, ...P, '备注'], ...rows, ['合计', ...(sum || [1, 2, 3, 4].map(i => rows.reduce((a, r) => a + (Number(r[i]) || 0), 0)))]] });
 const fake = () => [
@@ -71,4 +71,18 @@ test('物料用在订单里：撤回不删物料，开盘点单减回去', async
   const T = page(), { admin, sales } = await (await boot()).team(), b = body(T, T.readBook(fake())); await admin.ok('/api/sheets', b); const id = (await admin.ok('/api/sheets')).rows[0].id, item = (await admin.ok('/api/data')).items.find(i => i.code === 'X1长料有槽-甲件').id;
   const customer = (await sales.ok('/api/customer', { name: '示例客户', key: key() })).id; await sales.ok('/api/order', { key: key(), customer, title: '单', date: '2026-12-31', due: '2099-01-01', lines: [{ name: '件', qty: 1, unit: '件', item }], steps: [{ name: '下料' }] });
   assert.equal((await admin.ok('/api/sheets/uses', { id })).tied, true); assert.equal((await admin.post('/api/sheets/undo', { id })).s, 409); await admin.ok('/api/sheets/undo', { id, force: true }); assert.ok((await admin.ok('/api/data')).items.every(i => i.qty === 0));
+});
+test('格式整理：流水账、表头换了叫法、日期和数量写成文字都能读；认不出的行单独列出来', () => {
+  const T = page(), J = x => JSON.parse(JSON.stringify(x)), flat = [['某某公司收发记录'], [], ['送货日期', '产品型号', '品 名', '来料数量', '出货数量(件)', '备注', '车牌'],
+    ['2026.1.5', 'Y1', '甲件', '1,200件'], ['', '', '乙件', '１００'], ['1月8日', 'Y1', '甲件', , '30', '加急'], [20260109, 'Y2', '甲件', 5], ['下周三', 'Y2', '甲件', 1], ['2026-01-10', 'Y2', '甲件', '约50'], ['2026-02-30', 'Y2', '甲件', 1], ['合计', , , 1300, 30]];
+  const b = T.readBook([{ name: '流水', old: false, rows: flat }]), p = T.shPlan(b), i = b.infos[0];
+  assert.deepEqual(J([...p.left]), [['Y1-甲件', 1170], ['Y1-乙件', 100], ['Y2-甲件', 5]]); assert.equal(p.docs.length, 3); assert.equal(p.docs[0].date, '2026-01-05'); assert.equal(p.docs[0].line, 4);
+  assert.deepEqual(J(i.lost.map(x => x.line)), [8, 9, 10]); assert.ok(i.fixes.date.length && i.fixes.num.length && i.fixes.down.length); assert.match(i.say.join(), /车牌/); assert.match(p.docs[1].w.why.join(), /没写年份/); assert.match(T.shLeft(b), /第 8 行/);
+  // 进出写在一列里
+  const q = T.shPlan(T.readBook([{ name: 'Z9', old: false, rows: [['日期', '名称', '类型', '数量'], ['2026/1/5', '甲件', '进料', 9], ['2026/1/6', '甲件', '发货', 4], ['2026/1/6', '甲件', '借', 4]] }])); assert.deepEqual(J([...q.left]), [['Z9-甲件', 5]]);
+  // 两边零件顺序不一样，备注在中间，表头不在第三行
+  const w = T.shPlan(T.readBook([{ name: 'W1', old: false, rows: [['x'], [], [], [, '备注', '进料', , '发货'], ['日期', '备注', '甲件', '乙件', '乙件', '甲件'], ['2026-1-5', , 10, 20], ['2026-1-6', '好', , , 5, 1]] }])); assert.deepEqual(J([...w.left]), [['W1-甲件', 9], ['W1-乙件', 15]]);
+  // 标准的表原样不动；整理好的表再读一遍，数不变
+  assert.equal(T.readBook(fake()).infos.length, 0); const again = T.shPlan(T.readBook([{ name: '进料发货', old: false, rows: [['日期', '型号', '零件', '进料', '发货', '备注'], ...J(T.tdRows(b)).map(r => r.map(v => v?.day || v))] }])); assert.deepEqual(J([...again.left]), J([...p.left])); assert.deepEqual(J(again.docs.map(d => d.sign)), J(p.docs.map(d => d.sign)));
+  for (const [v, n] of [['12', 12], ['1,2', NaN], ['', null], ['-', null], ['3.5kg', 3.5], ['-3', NaN]]) assert.ok(Object.is(T.tdNum(v).n, n), v); assert.equal(T.tdDay('26/3/4').day, '2026-03-04'); assert.equal(T.tdDay('3/4').day, '');
 });
