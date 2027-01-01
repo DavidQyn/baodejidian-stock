@@ -125,12 +125,12 @@ async function step(need, hold) {
 const fullPage = html => { document.title = '库存管理 · 宝德机电'; $('#app').innerHTML = `<div class="pf-v6-l-bullseye">${html}</div>`; };
 const offline = msg => fullPage(empty('打不开库存管理', esc(msg || '连不上服务器，请检查网络。'), btn('再试一次', 'reload', { kind: 'primary' }), { kind: 'warning', icon: 'warning' }));
 // 只能看、能复制的一串字
-const copyBox = (value, title) => `<div class="pf-v6-c-clipboard-copy pf-m-readonly"><div class="pf-v6-c-clipboard-copy__group"><span class="pf-v6-c-form-control pf-m-readonly"><input readonly aria-label="${esc(title)}" value="${esc(value)}"></span>${iconBtn('copy', 'copy', '复制', { kind: 'control' })}</div></div>`;
-const copyRow = (value, title, help) => `<div class="pf-v6-c-form__group"><div class="pf-v6-c-form__group-label"><span class="pf-v6-c-form__label"><span class="pf-v6-c-form__label-text">${esc(title)}</span></span></div><div class="pf-v6-c-form__group-control">${copyBox(value, title)}${help ? helper(newId(), help) : ''}</div></div>`;
-// 密钥在浏览器里随机生成，不发出去。刷新就换一组
+const copyBox = (value, title, hide) => `<div class="pf-v6-c-clipboard-copy pf-m-readonly"><div class="pf-v6-c-clipboard-copy__group"><span class="pf-v6-c-form-control pf-m-readonly"><input readonly${hide ? ' type="password" autocomplete="off"' : ''} aria-label="${esc(title)}" value="${esc(value)}"></span>${iconBtn('copy', 'copy', '复制', { kind: 'control' })}</div></div>`;
+const copyRow = (value, title, help, hide) => `<div class="pf-v6-c-form__group"><div class="pf-v6-c-form__group-label"><span class="pf-v6-c-form__label"><span class="pf-v6-c-form__label-text">${esc(title)}</span></span></div><div class="pf-v6-c-form__group-control">${copyBox(value, title, hide)}${help ? helper(newId(), help) : ''}</div></div>`;
+// 密钥在浏览器里随机生成，不发出去。刷新就换一组。用圆点盖住，免得截图时带出去
 function notReady() {
   const make = n => b64url(crypto.getRandomValues(new Uint8Array(n)));
-  loginShell('部署还没完成', '还差密钥。下面两串是刚刚在您的浏览器里随机生成的，请复制到 Cloudflare 的“变量和机密”里，类型选“机密”。', `<form class="pf-v6-c-form" novalidate>${copyRow(make(48), 'PEPPER', '主密钥。请同时存一份到密码管理器里，以后不要改。')}${copyRow(make(15), 'SETUP_CODE', '安装码，建管理员时要填一次。')}<div class="pf-v6-c-form__group pf-m-action">${btn('设好了，刷新', 'reload', { kind: 'primary block' })}</div></form>`, '', '这一页刷新后会换一组新的，请两串都存好再刷新。');
+  loginShell('部署还没完成', '还差密钥。下面两串是刚刚在您的浏览器里随机生成的，请点右边的按钮，复制到 Cloudflare 的“变量和机密”里，类型选“机密”。', `<form class="pf-v6-c-form" novalidate>${copyRow(make(48), 'PEPPER', '主密钥。请同时存一份到密码管理器里，以后不要改。', true)}${copyRow(make(15), 'SETUP_CODE', '安装码，建管理员时要填一次。', true)}<div class="pf-v6-c-form__group pf-m-action">${btn('设好了，刷新', 'reload', { kind: 'primary block' })}</div></form>`, '', '这一页刷新后会换一组新的，请两串都存好再刷新。');
 }
 
 const brand = size => `<span class="pf-v6-c-brand pf-v6-l-flex pf-m-align-items-center pf-m-space-items-sm pf-m-nowrap"><img class="pf-v6-l-flex__item" src="/favicon.svg" alt="" width="${size === 'lg' ? 28 : 40}" height="${size === 'lg' ? 28 : 40}"><span class="pf-v6-l-flex__item pf-v6-c-title pf-m-${size} pf-v6-u-text-nowrap">宝德机电 库存管理</span></span>`;
