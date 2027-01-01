@@ -84,3 +84,7 @@ form:not(:has([name="place"][value="away"]:checked)) [data-away] { display: none
 /* 手机上的库存列表：名字太长就截断，保证一种物料只占两行 */
 .item-cut { min-width: 0; overflow: hidden; } .item-cut > .pf-v6-c-button { max-width: 100%; } .item-cut .pf-v6-c-button__text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .item-list .pf-v6-c-data-list__cell { display: grid; gap: var(--pf-t--global--spacer--xs); }
+/* 联合标志：跟着本系统的深浅色走，窄屏用竖排。两个标志都不在 AGPL 授权内 */
+.joint.joint { display: block; width: auto; height: auto; max-width: 100%; content: url(/joint-row-light.svg); }
+.pf-v6-theme-dark .joint { content: url(/joint-row-dark.svg); }
+@media (max-width: 29.99rem) { .joint.joint { content: url(/joint-stacked-light.svg); } .pf-v6-theme-dark .joint { content: url(/joint-stacked-dark.svg); } }

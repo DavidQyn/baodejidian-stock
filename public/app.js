@@ -137,7 +137,7 @@ function notReady() {
 const brand = size => `<span class="pf-v6-c-brand pf-v6-l-flex pf-m-align-items-center pf-m-space-items-sm pf-m-nowrap"><img class="pf-v6-l-flex__item" src="/favicon.svg" alt="" width="${size === 'lg' ? 28 : 40}" height="${size === 'lg' ? 28 : 40}"><span class="pf-v6-l-flex__item pf-v6-c-title pf-m-${size} pf-v6-u-text-nowrap">宝德机电 库存管理</span></span>`;
 // 登录页的外框：标题、一句话、内容、下面的链接、页脚
 function loginShell(title, desc, body, band, foot) {
-  $('#app').innerHTML = `<div class="pf-v6-c-login"><div class="pf-v6-c-login__container"><header class="pf-v6-c-login__header">${brand('2xl')}</header>
+  $('#app').innerHTML = `<div class="pf-v6-c-login"><div class="pf-v6-c-login__container"><header class="pf-v6-c-login__header"><div class="pf-v6-c-brand pf-v6-l-stack pf-m-gutter"><div class="pf-v6-l-stack__item"><img class="joint" src="/joint-row-light.svg" alt="宝德机电 × David Qiu"></div><div class="pf-v6-l-stack__item"><span class="pf-v6-c-title pf-m-2xl">库存管理</span></div></div></header>
     <main class="pf-v6-c-login__main"><div class="pf-v6-c-login__main-header"><h1 class="pf-v6-c-title pf-m-3xl">${title}</h1><p class="pf-v6-c-login__main-header-desc">${esc(desc)}</p></div>
     <div class="pf-v6-c-login__main-body">${body}</div>${band ? `<div class="pf-v6-c-login__main-footer"><div class="pf-v6-c-login__main-footer-band">${band.map(x => `<p class="pf-v6-c-login__main-footer-band-item">${x}</p>`).join('')}</div></div>` : ''}</main>
     <footer class="pf-v6-c-login__footer"><p>${foot}</p><p>${outLink(REPO, '源代码')}（AGPL-3.0）</p></footer></div></div>`;
