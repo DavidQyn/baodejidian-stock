@@ -46,12 +46,20 @@ async function call(url, body, own, auto) {
   const o = { signal: AbortSignal.timeout(30000), headers: { Accept: 'application/json', ...(auto ? { 'X-Auto': '1' } : {}) } }; // auto：页面自己定时刷新的，不算有人在用
   if (body !== undefined) { o.method = 'POST'; o.headers['Content-Type'] = 'application/json'; o.body = JSON.stringify(body); }
   try { r = await fetch(url, o); } catch { throw Object.assign(new Error(NET), { net: true, unsure: true }); }
+  newVersion(r.headers.get('X-Version'));
   const out = await r.json().catch(() => null);
   if (r.ok && out) return out;
   if (out?.need === 'sure') { await askSure(); return call(url, body, own); }
   const e = Object.assign(new Error(out?.error || '服务器没有正常回应，请稍后再点一次。填的内容还在，不会重复记。'), { field: out?.field, item: out?.item, otp: out?.otp, need: out?.need, status: r.status, unsure: r.status >= 500 });
   if (r.status === 401 && D && !own) { e.message = '登录过期了，请重新登录后再点一次。'; sessionGone(); }
   throw e;
+}
+// 后台换了新版本，页面还是旧的：提示点一下更新。关掉就不再提，等下一个新版本
+let version = null;
+function newVersion(v) {
+  if (!v || v === version) return;
+  if (version) { $('#new-version')?.remove(); stay('new-version', '有新版本', `${btn('更新', 'reload', { kind: 'link', cls: 'pf-m-inline' })}`); }
+  version = v;
 }
 // 导出和备份：先读下来再存，出错时能说清楚原因
 // 要紧的事，先确认是本人。确认过 10 分钟内不再问；关掉就当不做了
@@ -212,7 +220,7 @@ function sessionGone() {
   }, { relogin: true, check: me.otp ? checkCode('otp') : null });
 }
 async function logout() {
-  await call('/api/logout', {}); D = mine = null; $('#toasts').innerHTML = ''; C.vals = {}; C.err = {}; M.rows = users = audit = pickedBackup = null; ON_LOGOUT.forEach(f => f()); location.hash = ''; start();
+  await call('/api/logout', {}); D = mine = null; $$('#toasts > :not(#new-version)').forEach(x => x.remove()); C.vals = {}; C.err = {}; M.rows = users = audit = pickedBackup = null; ON_LOGOUT.forEach(f => f()); location.hash = ''; start();
 }
 
 /* ---------- 页面外框 ---------- */

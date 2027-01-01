@@ -88,6 +88,13 @@ function toast(kind, text, say = SAY[kind]) {
   $('button', li).onclick = () => li.remove();
   $('#toasts').append(li); setTimeout(() => li.remove(), kind === 'success' ? 6000 : 12000);
 }
+// 一直留着、带按钮的提醒，只能自己关
+function stay(id, text, actions) {
+  const li = document.createElement('li'); li.className = 'pf-v6-c-alert-group__item'; li.id = id;
+  li.innerHTML = `<div class="pf-v6-c-alert pf-m-info"><div class="pf-v6-c-alert__icon">${icon('info')}</div><p class="pf-v6-c-alert__title"><span class="pf-v6-screen-reader">${SAY.info}</span>${esc(text)}</p><div class="pf-v6-c-alert__action">${iconBtn('close', '', '关掉提醒')}</div><div class="pf-v6-c-alert__action-group">${actions}</div></div>`;
+  $('button', li).onclick = () => li.remove();
+  $('#toasts').append(li);
+}
 const small = html => `<div class="pf-v6-u-font-size-sm pf-v6-u-text-color-subtle">${html}</div>`;
 const digits = n => `<span class="pf-v6-m-tabular-nums">${fmt(n)}</span>`;
 // 带正负号的数量，增加用绿、减少用红

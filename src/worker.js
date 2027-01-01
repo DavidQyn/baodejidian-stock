@@ -54,6 +54,7 @@ export default {
   async fetch(req, env) {
     const url = new URL(req.url), headers = new Headers({ ...SAFE, 'Cache-Control': 'no-store' });
     if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(req);
+    if (env.VERSION?.id) headers.set('X-Version', env.VERSION.id);
     const json = (code, o) => { headers.set('Content-Type', 'application/json; charset=utf-8'); return new Response(JSON.stringify(o), { status: code, headers }); };
     try {
       const id = `${req.method} ${url.pathname}`, r = Object.hasOwn(ROUTES, id) ? ROUTES[id] : null; if (!r) throw new Bad('没有这个接口', 404);
