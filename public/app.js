@@ -36,7 +36,6 @@ const ITEM_ST = { ok: ['正常', 'success'], low: ['不足', 'warning'], out: ['
 const stOf = i => (i.off ? 'off' : !i.qty ? 'out' : low(i) ? 'low' : 'ok');
 const stLabel = i => { const [t, k] = ITEM_ST[stOf(i)]; return k ? status(t, k) : label(t); };
 const active = () => D.items.filter(i => !i.off);
-const isAdminDoor = () => /^\/admin\/?$/.test(location.pathname);
 
 /* ---------- 和后台说话 ---------- */
 const NET = '连不上服务器，请检查网络后再点一次。填的内容还在，不会重复记。';
@@ -137,18 +136,17 @@ function notReady() {
 const brand = size => `<span class="pf-v6-c-brand pf-v6-l-flex pf-m-align-items-center pf-m-space-items-sm pf-m-nowrap"><img class="pf-v6-l-flex__item" src="/favicon.svg" alt="" width="${size === 'lg' ? 28 : 40}" height="${size === 'lg' ? 28 : 40}"><span class="pf-v6-l-flex__item pf-v6-c-title pf-m-${size} pf-v6-u-text-nowrap">宝德机电 库存管理</span></span>`;
 // 登录页的外框：标题、一句话、内容、下面的链接、页脚
 function loginShell(title, desc, body, band, foot) {
-  $('#app').innerHTML = `<div class="pf-v6-c-login"><div class="pf-v6-c-login__container"><header class="pf-v6-c-login__header">${brand('2xl')}</header>
+  $('#app').innerHTML = `<div class="pf-v6-c-login"><div class="pf-v6-c-login__container"><header class="pf-v6-c-login__header"><div class="pf-v6-c-brand pf-v6-l-stack pf-m-gutter"><div class="pf-v6-l-stack__item"><img class="joint" src="/joint-row-light.svg" alt="宝德机电 × David Qiu"></div><div class="pf-v6-l-stack__item"><p class="pf-v6-c-title pf-m-4xl">库存管理系统</p></div></div></header>
     <main class="pf-v6-c-login__main"><div class="pf-v6-c-login__main-header"><h1 class="pf-v6-c-title pf-m-3xl">${title}</h1><p class="pf-v6-c-login__main-header-desc">${esc(desc)}</p></div>
     <div class="pf-v6-c-login__main-body">${body}</div>${band ? `<div class="pf-v6-c-login__main-footer"><div class="pf-v6-c-login__main-footer-band">${band.map(x => `<p class="pf-v6-c-login__main-footer-band-item">${x}</p>`).join('')}</div></div>` : ''}</main>
-    <footer class="pf-v6-c-login__footer"><p>${foot}</p><p>${outLink(REPO, '源代码')}（AGPL-3.0）</p></footer></div></div>`;
-  document.title = title + ' · 宝德机电库存管理';
+    <footer class="pf-v6-c-login__footer"><p>${foot}</p><ul class="pf-v6-c-list pf-m-inline" role="list"><li>${outLink(REPO, '源代码')}</li><li>${outLink(`${REPO}/blob/main/LICENSE`, 'AGPL-3.0')}</li><li>${outLink('https://davidqyn.github.io/baodejidian-ws/', '公司官网')}</li></ul></footer></div></div>`;
+  document.title = title + ' · 宝德机电库存管理系统';
 }
 const RECOVERY_FIELD = help => field('recovery', '恢复码', { need: 1, help, attrs: 'autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="60"' });
 /* 登录页。mode：login 登录，setup 建第一个管理员，otp 填动态码，code 抄恢复码，recover 用恢复码重设密码，unlock 主密钥不对时重新接上。hold 里是等动态码时暂存的钥匙 */
 function authPage(mode, hold) {
-  if (mode === 'setup' && !isAdminDoor()) history.replaceState(null, '', '/admin' + location.hash);
-  const admin = isAdminDoor(), [title, desc] = {
-    login: admin ? ['管理员登录', '管理账号、备份和设置。员工请走员工入口。'] : ['员工登录', '用管理员给您的账号登录。'],
+  const [title, desc] = {
+    login: ['登录', '员工和管理员都在这里登录。'],
     setup: ['建管理员账号', '第一次使用，先建一个管理员。其他人的账号，登录后再加。'],
     otp: ['填动态码', `${hold?.name || ''}开了动态码，还差这一步。`],
     code: ['抄下恢复码', '账号建好了。请把恢复码抄在纸上，或者存进密码管理器。它只显示这一次。'],
@@ -171,9 +169,9 @@ function authPage(mode, hold) {
     scan: () => otpSteps(hold),
     unlock: () => `<div class="pf-v6-c-form__group"><p>如果 PEPPER 是不小心改的，在 Cloudflare 上改回原来的就好，不用填下面这个。原来的找不到了，再用恢复码。</p></div>` + RECOVERY_FIELD('填对后，数据会改用现在的 PEPPER，账号和密码都不变。'),
   }[mode]();
-  const band = { login: admin ? ['不是管理员？<a href="/">去员工登录</a>', btn('忘了密码，用恢复码', 'auth-recover', { kind: 'link inline' })] : ['您是管理员？<a href="/admin">去管理员登录</a>'], recover: [btn('回到登录', 'auth-back', { kind: 'link inline' })] }[mode];
+  const band = { login: ['忘了密码？请找管理员重设。', `管理员自己忘了？${btn('用恢复码重设', 'auth-recover', { kind: 'link inline' })}`], recover: [btn('回到登录', 'auth-back', { kind: 'link inline' })] }[mode];
   loginShell(title, desc, `<form class="pf-v6-c-form" novalidate data-auth="${mode}"><div class="pf-v6-c-form__helper-text" data-err aria-live="polite" hidden></div>${body}<div class="pf-v6-c-form__group pf-m-action">${btn({ setup: '建好账号', code: '抄好了，进入', recover: '重设密码', unlock: '用恢复码接上', newpass: '换好了，进入', ask: '下一步', scan: '确认开启' }[mode] || '登录', '', { kind: 'primary block', submit: 1 })}</div>${mode === 'login' && HAS_KEY ? `<div class="pf-v6-c-form__group">${btn('用通行密钥登录', 'passkey-login', { kind: 'secondary block' })}</div>` : ''}${mode === 'otp' ? `<div class="pf-v6-c-form__group">${btn('换个账号', 'auth-back', { kind: 'link block' })}</div>` : ['newpass', 'ask', 'scan'].includes(mode) ? `<div class="pf-v6-c-form__group">${btn('退出登录', 'logout', { kind: 'link block' })}</div>` : ''}</form>`, band,
-    { setup: '密码只在您的浏览器里加密，不会原样发给服务器。请记牢，别人看不到。', code: '主密钥丢了、换系统恢复备份、管理员忘了密码，都要用它。不要拍照发给别人。', login: '查库存、记出入库、跟订单，都在这里。忘了密码，请找管理员重设。' }[mode] || '');
+    { setup: '密码只在您的浏览器里加密，不会原样发给服务器。请记牢，别人看不到。', code: '主密钥丢了、换系统恢复备份、管理员忘了密码，都要用它。不要拍照发给别人。', login: '查库存、记出入库、跟订单，都在这里。' }[mode] || '');
   authPage.hold = hold;
   ($('[autofocus]') || $('form input:not([readonly])'))?.focus();
   if (hold?.error) authError(hold.error);
@@ -191,7 +189,7 @@ async function authSubmit(f) {
   const mode = f.dataset.auth, v = Object.fromEntries(new FormData(f)), b = $('[type=submit]', f);
   if (authBusy || !validate(f, { login: () => ({}), setup: checkNewPass(), otp: checkCode('otp'), code: checkLast(authPage.hold?.code || ''), recover: checkNewPass(), unlock: () => ({}), newpass: checkNewPass(authPage.hold?.name), ask: () => ({}), scan: checkCode('code') }[mode])) return;
   $('[data-err]', f).hidden = true; authBusy = true; busy(b, true, { otp: '正在登录', code: '正在打开', unlock: '正在核对', scan: '正在核对', ask: '正在核对' }[mode] || '正在加密');
-  const as = isAdminDoor() ? 'admin' : 'staff', hold = authPage.hold; let me = hold?.key ? { name: hold.name, key: hold.key } : null; // 刚登录的，后面几步不用再填一次密码
+  const hold = authPage.hold; let me = hold?.key ? { name: hold.name, key: hold.key } : null; // 刚登录的，后面几步不用再填一次密码
   try {
     if (mode === 'setup') { const pass = await freshKey(v.pass), { recovery } = await call('/api/setup', { code: v.code.trim(), name: v.name.trim(), pass }); return authPage('code', { code: recovery, name: v.name.trim(), key: pass.split('.')[2] }); }
     if (mode === 'unlock') { await call('/api/recover', { recovery: v.recovery }); toast('success', '接上了，请登录'); return authPage('login'); }
@@ -200,10 +198,10 @@ async function authSubmit(f) {
     else if (mode === 'ask') { me = { name: hold.name, key: await deriveKey(hold.name, v.old) }; return await step('otp', me); }
     else if (mode === 'scan') await call('/api/otp/on', { code: num(v.code) });
     else if (mode === 'newpass') { const pass = await freshKey(v.pass); await call('/api/password', { old: hold.key || await deriveKey(hold.name, v.old), pass }); me = { name: hold.name, key: pass.split('.')[2] }; }
-    else if (mode === 'otp') await call('/api/login', { name: hold.name, pass: hold.key, as, otp: num(v.otp) });
+    else if (mode === 'otp') await call('/api/login', { name: hold.name, pass: hold.key, otp: num(v.otp) });
     else {
       const name = v.name.trim(), key = await deriveKey(name, v.pass);
-      me = { name, key }; try { await call('/api/login', { name, pass: key, as }); } catch (e) { if (e.otp) return authPage('otp', { name, key }); throw e; }
+      me = { name, key }; try { await call('/api/login', { name, pass: key }); } catch (e) { if (e.otp) return authPage('otp', { name, key }); throw e; }
     }
     authPage.hold = null; try { await load(); } catch (e) { if (!e.need) throw e; await step(e.need, me); }
   } catch (e) { if (f.isConnected) authError(e.message, (e.field === 'pass' && mode === 'ask' ? 'old' : e.field) || (mode === 'otp' && e.otp ? 'otp' : '')); }
@@ -215,11 +213,11 @@ function sessionGone() {
   if (!layers.length && !countDirty()) { D = null; start(); return; }
   const me = D.me;
   const L = formModal('请重新登录', `<p>登录过期了。填的内容还在，登录后接着做。</p>${keyButton('用通行密钥登录')}${field('name', '用户名', { value: me.name, attrs: 'readonly autocomplete="username"' })}${field('pass', '密码', { need: 1, type: 'password', attrs: 'autocomplete="current-password" autofocus' })}${me.otp ? field(...OTP_FIELD) : ''}`, '登录', async v => {
-    try { await call('/api/login', { name: me.name, pass: await deriveKey(me.name, v.pass), as: me.role === 'admin' ? 'admin' : 'staff', ...(v.otp ? { otp: num(v.otp) } : {}) }, true); }
+    try { await call('/api/login', { name: me.name, pass: await deriveKey(me.name, v.pass), ...(v.otp ? { otp: num(v.otp) } : {}) }, true); }
     catch (e) { if (e.otp && !me.otp) { me.otp = true; close(L); sessionGone(); return; } throw e.otp ? Object.assign(e, { field: 'otp' }) : e; }
     close(L); toast('success', '登录好了，请接着做'); if (!layers.length) await load();
   }, { relogin: true, check: me.otp ? checkCode('otp') : null });
-  L.passkey = async () => { await call('/api/passkey/login', { ...await signKey(), name: me.name, as: me.role === 'admin' ? 'admin' : 'staff' }, true); close(L); toast('success', '登录好了，请接着做'); if (!layers.length) await load(); };
+  L.passkey = async () => { await call('/api/passkey/login', { ...await signKey(), name: me.name }, true); close(L); toast('success', '登录好了，请接着做'); if (!layers.length) await load(); };
 }
 async function logout() {
   await call('/api/logout', {}); D = mine = null; $$('#toasts > :not(#new-version)').forEach(x => x.remove()); C.vals = {}; C.err = {}; M.rows = users = audit = pickedBackup = null; ON_LOGOUT.forEach(f => f()); location.hash = ''; start();
@@ -259,8 +257,7 @@ const inOut = () => (can(2) ? [btn('入库', 'in', { kind: 'primary' }), btn('�
 function draw() {
   if (!D) return;
   let hash = location.hash; if (!pageOf(page) || !can(pageOf(page)[2])) { page = 'home'; subId = ''; hash = '#home'; } // 没权限的页面回到总览
-  const door = (D.me.role === 'admin' ? '/admin' : '/') + hash; // 网址跟着身份走，退出后回到对的登录口
-  if (location.pathname + location.hash !== door) history.replaceState(null, '', door);
+  if (location.hash !== hash) history.replaceState(null, '', location.pathname + hash);
   if (!$('#main') || shell.who !== whoKey()) shell();
   navFrom(() => { for (const a of $$('[data-nav]')) { const on = a.dataset.nav === page; a.classList.toggle('pf-m-current', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); } });
   document.title = pageOf(page)[1] + ' · 宝德机电库存管理';
@@ -382,7 +379,7 @@ const VIEW = {
   },
   users() {
     if (!users) queueMicrotask(loadUsers);
-    return head('员工从首页登录，管理员从 /admin 登录。', actions([btn('新增账号', 'user-new', { kind: 'primary' })])) + section(table('账号', [
+    return head('员工和管理员在同一个页面登录，登录后按权限显示菜单。', actions([btn('新增账号', 'user-new', { kind: 'primary' })])) + section(table('账号', [
       { t: '用户名', c: u => `<div class="pf-v6-l-flex pf-m-align-items-center pf-m-space-items-sm pf-m-nowrap"><div class="pf-v6-l-flex__item">${avatar(u, 'md')}</div><div class="pf-v6-l-flex__item">${link(u.name, 'user', { id: u.id })}${u.id === D.me.id ? small('就是您') : ''}</div></div>` },
       { t: '权限', c: u => ROLES[u.role] || esc(u.role) },
       { t: '动态码', tip: '登录时除了密码，还要填手机 App 上的 6 位数字。', c: u => (u.otp ? status('已开启', 'success') : '没有开启') },
@@ -692,12 +689,12 @@ const saveUser = async (u, more) => { await call('/api/user', { id: u.id, name: 
 function userNew() {
   formModal('新增账号', field('name', '用户名', { need: 1, attrs: 'maxlength="20" autocomplete="off" autocapitalize="off" spellcheck="false"', help: '建好后不能改。' }) + field('role', '权限', { options: ROLE_OPTIONS, value: 'staff' }) + newPassFields('初始密码') + '<p>本人第一次登录时，会要求换成自己的密码。</p>', '建好', async (v, f, L) => {
     await call('/api/user', { name: v.name.trim(), role: v.role, off: false, pass: await freshKey(v.pass) }); users = null;
-    DONE(L, `建好了。请让${v.name.trim()}打开 ${location.origin}${v.role === 'admin' ? '/admin' : '/'} 登录`); await load();
+    DONE(L, `建好了。请让${v.name.trim()}打开 ${location.origin} 登录`); await load();
   }, { check: checkNewPass() });
 }
 function userEdit(u) {
   const self = u.id === D.me.id;
-  formModal(`修改账号 ${u.name}`, self ? '<p>不能停用自己，也不能改自己的权限。请让另一位管理员来改。</p>' : field('role', '权限', { options: ROLE_OPTIONS, value: u.role, help: '改成管理员后，要从 /admin 登录。' }) + field('off', '状态', { options: [['', '在用'], ['1', '停用，不能再登录']], value: u.off ? '1' : '' }), self ? '知道了' : '保存', async (v, f, L) => {
+  formModal(`修改账号 ${u.name}`, self ? '<p>不能停用自己，也不能改自己的权限。请让另一位管理员来改。</p>' : field('role', '权限', { options: ROLE_OPTIONS, value: u.role }) + field('off', '状态', { options: [['', '在用'], ['1', '停用，不能再登录']], value: u.off ? '1' : '' }), self ? '知道了' : '保存', async (v, f, L) => {
     if (!self) await saveUser(u, { role: v.role, off: !!v.off }); DONE(L, self ? '' : '已保存');
   });
 }

@@ -25,7 +25,7 @@ async function signKey() {
 async function keyLogin(b) {
   if (authBusy) return; authBusy = true; $('form[data-auth] [data-err]').hidden = true; busy(b, true, '请按设备上的提示做');
   try {
-    await call('/api/passkey/login', { ...await signKey(), as: isAdminDoor() ? 'admin' : 'staff' });
+    await call('/api/passkey/login', await signKey());
     authPage.hold = null; try { await load(); } catch (e) { if (!e.need) throw e; await step(e.need); }
   } catch (e) { if (b.isConnected) authError(e.message); } finally { authBusy = false; if (b.isConnected) busy(b, false); }
 }

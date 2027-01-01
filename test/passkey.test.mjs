@@ -33,7 +33,7 @@ const enter = async (dev, as = 'staff', o, c = new Client()) => { const r = awai
 test('登记以后能登录，ES256 和 RS256 都行，管理员不用再填动态码', async () => {
   for (const rsa of [false, true]) { const d = await add(staff, new Device(rsa)), r = await enter(d); assert.equal(r.s, 200, JSON.stringify(r.o)); assert.equal((await r.c.ok('/api/me')).name, 'staff'); }
   const d = await add(admin), r = await enter(d, 'admin'); assert.equal(r.s, 200); await r.c.ok('/api/users'); assert.equal((await r.c.ok('/api/data')).me.passkey, true);
-  assert.equal((await enter(d, 'staff')).s, 403); assert.equal((await enter(await add(staff), 'admin')).s, 403); // 走错入口
+  assert.equal((await enter(d, 'staff')).s, 200); assert.equal((await enter(await add(staff), 'admin')).s, 200); // 同一个入口，以前分开时的写法也认
   const l = await staff.ok('/api/passkeys'); assert.equal(l.keys.length, 3); assert.ok(l.keys[0].used || l.keys[1].used); assert.equal(l.host, host);
 });
 test('假的都挡住', async () => {

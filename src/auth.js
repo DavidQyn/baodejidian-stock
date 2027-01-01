@@ -170,7 +170,7 @@ function avatarOf(v) {
 const kick = (d, id) => [d.q('DELETE FROM passkeys WHERE user=?', id), d.q('DELETE FROM sessions WHERE user=?', id), d.q('DELETE FROM devices WHERE user=?', id)];
 // 换了密码，“有人知道密码”的提醒就过去了
 // 动态码的次数也从头算
-const calm = async (d, id) => [d.q("DELETE FROM alerts WHERE kind IN ('code','door') AND user=?", id), d.q('DELETE FROM tries WHERE k IN (?,?)', await sha('o|' + id), await sha('od|' + id))];
+const calm = async (d, id) => [d.q("DELETE FROM alerts WHERE kind IN ('code') AND user=?", id), d.q('DELETE FROM tries WHERE k IN (?,?)', await sha('o|' + id), await sha('od|' + id))];
 // 给这台设备留记号
 async function remember(c, id, mark) {
   const now = Date.now(), t = mark || b64u(rand(32)); c.headers.append('Set-Cookie', `${DEVICE}=${t}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${DEVICE_AGE / 1000}`);
@@ -181,6 +181,7 @@ async function enter(c, u, who, dev, mark, how = '', sure) {
   const { d, by, ip } = c, now = Date.now(), at = [by.place, ip].filter(Boolean).join(' '); await begin(c, u, sure);
   const st = [d.q('UPDATE users SET prev_ts=last_ts, prev_at=last_at, last_ts=?, last_at=? WHERE id=?', now, at, u.id), audit(d, who, '登录', [how, dev ? '' : '新设备'].filter(Boolean).join('，'))];
   if (!dev || dev.exp < now + DEVICE_AGE / 2) st.push(...await remember(c, u.id, mark), d.q('DELETE FROM alerts WHERE ts<?', now - 30 * DAY));
+  if (!dev && u.last_ts) st.push(alarm(d, 'new:' + now, u.id, u.name, [by.place, by.agent || '不认识的设备'].filter(Boolean).join('，'))); // 告诉本人。新账号第一次登录不用
   await d.batch(st);
 }
 const deviceOf = async (d, mark, id) => (mark ? d.one('SELECT exp FROM devices WHERE hash=? AND user=? AND exp>?', await sha(mark), id, Date.now()) : null);
@@ -246,9 +247,10 @@ export const routes = {
     await d.batch([d.guard("EXISTS(SELECT 1 FROM meta WHERE k='vault' AND v=?)", raw), d.q("UPDATE meta SET v=? WHERE k='vault'", v.raw), d.q("DELETE FROM meta WHERE k='recovery_ok'"), audit(d, c.by, '重新生成恢复码')]); return { recovery: v.code };
   }, { sure: true }],
   'POST /api/recovery/ok': ['', async ({ d, by, me }) => { if (!has(me, 'admin')) throw new Bad('您的账号没有这个权限', 403); await d.batch([d.q("INSERT INTO meta(k,v) VALUES('recovery_ok','1') ON CONFLICT(k) DO NOTHING"), audit(d, by, '确认抄好了恢复码')]); return {}; }],
+  // 员工和管理员同一个入口。密码没对以前，答的话都一样，看不出谁是管理员
   'POST /api/login': [null, async c => {
     await notBlocked(c);
-    const { env, keys, d, b, by, req, ip } = c, n = norm(b.name).slice(0, 60), key = passKey(b.pass), door = b.as === 'admin' ? 'admin' : 'staff', net = network(ip), mark = cookieOf(req, DEVICE), who = { ...by, name: text(b.name, '用户名', 60) };
+    const { env, keys, d, b, by, req, ip } = c, n = norm(b.name).slice(0, 60), key = passKey(b.pass), net = network(ip), mark = cookieOf(req, DEVICE), who = { ...by, name: text(b.name, '用户名', 60) };
     const u = await d.one('SELECT * FROM users WHERE norm=? AND off=0', n), dev = await deviceOf(d, mark, u?.id ?? 0); // 没有这个人也照样查一次，快慢一样
     // 用过的设备自己算；没用过的，按来源加用户名、来源、用户名、全站四样一起限
     const a = dev ? [[`d|${mark}|${u.id}`, 10]] : [[`p|${net}|${n}`, 8], [`i|${net}`, 30], [`u|${n}`, 30], ['all', 60]], times = await limit(d, a, who), undo = a.slice(1).map(x => x[0]);
@@ -256,7 +258,6 @@ export const routes = {
     const wrong = async why => { if (times[dev ? 0 : 1] === 1) await audit(d, who, '登录失败', why).run(); };
     const ok = same(await stored(keys, n, key), u ? u.pass : '0'.repeat(64));
     if (!u || !ok) { await wrong('用户名或密码不对'); throw new Bad('用户名或密码不对', 401); }
-    if ((u.role === 'admin') !== (door === 'admin')) { await d.batch([audit(d, who, '登录失败', '密码正确，但走错入口'), ...(dev ? [] : [alarm(d, 'door', u.id, u.name)])]); throw new Bad(door === 'admin' ? '这不是管理员账号，请从员工入口登录' : '管理员请从管理员入口登录', 403); }
     // 动态码也分设备算。没用过的设备另外有一天的上限
     const once = dev ? `o|${u.id}|${mark}` : 'o|' + u.id, daily = 'od|' + u.id;
     if (u.otp) {
@@ -272,8 +273,7 @@ export const routes = {
   'POST /api/passkey/start': [null, async ({ keys, url }) => ({ challenge: await challenge(keys.pk, 'get'), host: url.hostname })],
   'POST /api/passkey/login': [null, async c => {
     await notBlocked(c);
-    const { d, b, by, req } = c, door = b.as === 'admin' ? 'admin' : 'staff', mark = cookieOf(req, DEVICE), who = { ...by, name: '' }, u = await byKey(c, who); who.name = u.name;
-    if ((u.role === 'admin') !== (door === 'admin')) { await audit(d, who, '登录失败', '通行密钥正确，但走错入口').run(); throw new Bad(door === 'admin' ? '这不是管理员账号，请从员工入口登录' : '管理员请从管理员入口登录', 403); }
+    const { d, b, by, req } = c, mark = cookieOf(req, DEVICE), who = { ...by, name: '' }, u = await byKey(c, who); who.name = u.name;
     if (b.name != null && norm(b.name) !== u.norm) throw new Bad(`这是${u.name}的通行密钥，请用自己的`, 403); // 登录过期后就地重新登录，不能换成别人
     await enter(c, u, who, await deviceOf(d, mark, u.id), mark, '通行密钥'); return {};
   }],
@@ -347,15 +347,15 @@ export const routes = {
 
 const ALERT = {
   code: n => ['danger', `有人知道${n}的密码`, '密码填对了，动态码不对。如果不是本人填错，请马上改密码。'],
-  door: n => ['warning', `${n}的密码在没用过的设备上填对了，但走错了入口`, '如果不是本人，请马上改密码。'],
+  new: (n, where, ts) => ['info', '您的账号在新设备上登录了', `${new Date(ts + 8 * HOUR).toISOString().slice(11, 16)}（北京时间），${where}。如果不是您，请到“我的账号”改密码，再请管理员在“在线设备”里把它踢掉。`],
   recover: n => ['danger', `有人用恢复码重设了${n}的密码`, '不是您的话，请马上改密码，并重新生成恢复码。'],
   rewrap: () => ['danger', '有人用恢复码换了主密钥', '不是您安排的话，请马上查一下 Cloudflare 账号。'],
   key: (n, name) => ['warning', `${n}的账号加了一把通行密钥`, `名字是“${name}”，用它登录不用填密码。如果不是本人加的，请马上到“我的账号”里删掉它，再改密码。`],
   company: (n, by) => ['warning', '公司资料被改过', `${by}改的。请核对合同上印的开户行和账号。`],
 };
 export async function notices(d, me) {
-  const admin = has(me, 'admin'), rows = await d.all(`SELECT * FROM alerts WHERE ts>? AND (kind LIKE 'key:%' OR kind IN (SELECT value FROM json_each(?))) ${admin ? '' : "AND (kind LIKE 'key:%' OR kind IN ('code','door')) AND user=?"} ORDER BY ts DESC LIMIT 30`, Date.now() - 7 * DAY, JSON.stringify(Object.keys(ALERT)), ...(admin ? [] : [me.id]));
-  const out = rows.map(r => { const [level, title, text] = ALERT[r.kind.split(':')[0]](r.name, r.note); return { id: `alert:${r.kind}:${r.user}:${r.day}`, level, title, text: `${r.day.slice(5).replace('-', ' 月 ')} 日。${text}`, hash: admin ? '#audit' : '#me' }; });
+  const admin = has(me, 'admin'), rows = await d.all(`SELECT * FROM alerts WHERE ts>?1 AND (kind LIKE 'key:%' OR kind LIKE 'new:%' OR kind IN (SELECT value FROM json_each(?2))) AND (user=?3 AND (kind LIKE 'key:%' OR kind LIKE 'new:%' OR kind='code') OR ?4 AND kind NOT LIKE 'new:%') ORDER BY ts DESC LIMIT 30`, Date.now() - 7 * DAY, JSON.stringify(Object.keys(ALERT)), me.id, +admin); // 新设备的提醒只给本人看
+  const out = rows.map(r => { const [level, title, text] = ALERT[r.kind.split(':')[0]](r.name, r.note, r.ts); return { id: `alert:${r.kind}:${r.user}:${r.day}`, level, title, text: `${r.day.slice(5).replace('-', ' 月 ')} 日。${text}`, hash: admin ? '#audit' : '#me' }; });
   if (admin && !await d.one("SELECT 1 x FROM meta WHERE k='recovery_ok'")) out.unshift({ id: 'recovery', level: 'danger', title: '请换一个新的恢复码', text: '现在的恢复码没有确认抄好，或者已经用过了。请到“我的账号”里重新生成一个，抄下来收好。', hash: '#me' });
   return out;
 }

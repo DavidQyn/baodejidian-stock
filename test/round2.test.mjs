@@ -30,9 +30,10 @@ test('密码对、动态码错：提醒管理员，没用过的设备一天最�
   y.jar = { '__Host-kucun-dev': 'x'.repeat(43) }; assert.equal((await y.login('老板', PASS, 'admin', codeAt(admin.secret, 1))).s, 429);
   sql('DELETE FROM tries'); for (let i = 0; i < 25; i++) await x.post('/api/login', { name: '老板', pass, as: 'admin' }); assert.ok(sql('SELECT max(n) n FROM tries')[0].n >= 9);
 });
-test('走错入口、恢复码用过、公司资料改过，都有提醒；改密码后提醒消掉', async () => {
-  sql('DELETE FROM tries'); await new Client().login('sales', PASS, 'admin'); assert.ok((await ids(sales)).some(n => n.startsWith('alert:door'))); assert.ok(!(await ids(staff)).some(n => n.startsWith('alert')));
-  await sales.ok('/api/password', { old: await sales.pass('sales', PASS), pass: sales.fresh('sales', 'other pass 12') }); assert.ok(!(await ids(sales)).some(n => n.startsWith('alert')));
+test('员工和管理员同一个入口，密码不对时看不出谁是管理员；恢复码用过、公司资料改过，都有提醒', async () => {
+  sql('DELETE FROM tries'); const bad = async name => { const x = new Client(), r = await x.login(name, 'wrong ' + PASS); return [r.s, r.o]; }, want = await bad('没有这个人'); for (const n of ['老板', 'sales']) assert.deepEqual(await bad(n), want);
+  for (const as of ['admin', 'staff', undefined]) assert.equal((await new Client().login('sales', PASS, as)).s, 200); const r = await new Client().login('老板', PASS); assert.equal(r.s, 401); assert.equal(r.o.otp, true); // 管理员照样要动态码
+  const fresh = async c => (await c.ok('/api/notices')).rows.filter(x => x.id.startsWith('alert:new:')); assert.ok((await fresh(sales)).length); assert.match((await fresh(sales))[0].text, /北京时间/); for (const c of [staff, admin]) assert.equal((await fresh(c)).length, 0); // 新设备登录只告诉本人，第一次登录不说
   sql('UPDATE sessions SET sure=0'); assert.equal((await admin.post('/api/paper/company', { name: '示例' })).o.need, 'sure'); await admin.ok('/api/recovery/ok', {}); sql('UPDATE sessions SET sure=?', Date.now()); await admin.ok('/api/paper/company', { name: '示例' }); assert.ok((await ids(admin)).some(n => n.startsWith('alert:company')));
 });
 test('大金额不会让总览打不开；类型填错、物料刚被删，都给说得清的提示', async () => {

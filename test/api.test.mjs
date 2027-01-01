@@ -22,7 +22,7 @@ test('没登录、权限不够、别的网站提交，都要拒绝', async () =>
   for (const u of ['/api/data', '/api/moves', '/api/items.csv', '/api/backup', '/api/users']) assert.equal((await out.get(u)).s, 401, u);
   assert.equal((await admin.post('/api/cats', { cats: ['a'] }, { Origin: 'https://evil.example' })).s, 403);
   for (const [n, role] of [['小王', 'staff'], ['看看', 'viewer']]) await admin.ok('/api/user', { name: n, role, pass: admin.fresh(n, 'first pass 1') });
-  const x = new Client(); assert.equal((await x.login('小王', 'first pass 1', 'admin')).s, 403); assert.equal((await x.login('小王', 'first pass 1', 'staff')).s, 200); assert.equal((await x.get('/api/data')).o.need, 'pass'); staff = await join('小王', 'first pass 1');
+  const x = new Client(); assert.equal((await x.login('小王', 'first pass 1', 'staff')).s, 200); assert.equal((await x.get('/api/data')).o.need, 'pass'); staff = await join('小王', 'first pass 1');
   assert.equal((await staff.get('/api/users')).s, 403); assert.equal((await staff.get('/api/backup')).s, 403);
   const v = await join('看看', 'first pass 1'); assert.equal((await v.post('/api/item', { code: 'A', name: 'a', unit: '件' })).s, 403);
 });
