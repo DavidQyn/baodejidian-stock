@@ -114,7 +114,7 @@ function orderPage() {
   const id = Number(subId), ok = Number.isSafeInteger(id) && id > 0, o = ok && ORD.one?.id === id ? ORD.one : null;
   if (ok && (ORD.oneId !== id || Date.now() - ORD.oneAt > 15000)) { if (ORD.oneId !== id) ORD.oneErr = ''; if (ORD.pageId !== id) { ORD.pageId = id; ORD.tab = 'steps'; } queueMicrotask(() => loadOrder(id)); ORD.oneAt = Date.now(); ORD.oneId = id; }
   if (!o) return orderCrumb() + section(!ok || ORD.oneErr ? empty('打不开这张订单', esc(ORD.oneErr || '地址不对。'), btn('回到订单列表', 'go', { kind: 'primary', data: { to: 'orders' } }), { kind: 'warning', icon: 'warning' }) : `<div class="pf-v6-l-bullseye">${spinner()}</div>`);
-  const list = [['steps', '进度'], ['lines', '明细'], ['logs', '记录'], ...(orderPapersOk() ? [['papers', '单据']] : [])], tab = list.some(t => t[0] === ORD.tab) ? ORD.tab : 'steps';
+  const list = [['steps', '进度'], ['lines', '明细'], ['holds', '材料'], ['logs', '记录'], ...(orderPapersOk() ? [['papers', '单据']] : [])], tab = list.some(t => t[0] === ORD.tab) ? ORD.tab : 'steps';
   const acts = can('crm') ? actions(o.status === 'open' ? [btn('标成已完成', 'order-turn', { kind: 'primary', data: { to: 'done' } }), btn('修改订单', 'order-edit'), kebab('order-one', '更多操作')] : [btn('重新打开', 'order-turn', { data: { to: 'open' } })]) : '';
   return orderCrumb(o) + `<section class="pf-v6-c-page__main-section" aria-labelledby="page-title"><div class="pf-v6-c-page__main-body"><div class="pf-v6-l-flex pf-m-row-gap-md pf-m-justify-content-space-between pf-m-align-items-center"><div class="pf-v6-l-flex__item"><div class="pf-v6-l-flex pf-m-column pf-m-space-items-sm"><div class="pf-v6-l-flex__item"><div class="pf-v6-l-flex pf-m-space-items-sm pf-m-align-items-center"><div class="pf-v6-l-flex__item"><h1 class="pf-v6-c-content--h1 pf-m-page-title" id="page-title">${esc(o.title)}</h1></div><div class="pf-v6-l-flex__item">${orderLabel(o)}</div></div></div><div class="pf-v6-l-flex__item"><p class="pf-v6-c-content--p">${esc(o.customer_name)}，交期 ${esc(o.due)}${o.status === 'open' ? '，' + orderDueText(o) : ''}</p></div></div></div>${acts ? `<div class="pf-v6-l-flex__item">${acts}</div>` : ''}</div></div></section>
     <section class="pf-v6-c-page__main-tabs"><div class="pf-v6-c-page__main-body">${orderTabBar('订单内容', 'order-tab', list, tab)}</div></section>` + section(`<section class="pf-v6-c-tab-content" role="tabpanel" aria-label="${list.find(t => t[0] === tab)[1]}" tabindex="0"><div class="pf-v6-c-tab-content__body">${ORDER_TAB[tab](o)}</div></section>`);
@@ -263,7 +263,7 @@ Object.assign(ACT, {
     ORD.side = id; ORD.sideFrom = id; if (ORD.one?.id !== id) ORD.oneErr = ''; drawOrderSide(); loadOrder(id); const t = $('[data-side-title]'); t.focus({ preventScroll: true }); orderSideTop();
   },
   'order-side-close'() { const id = ORD.side; ORD.side = 0; drawOrderSide(); $(`[data-act="order-open"][data-id="${id}"]`)?.focus(); },
-  'order-tab'(b) { ORD.tab = b.dataset.tab; if (ORD.tab === 'papers') ORD.papers = null; draw(); },
+  'order-tab'(b) { ORD.tab = b.dataset.tab; if (ORD.tab === 'papers') ORD.papers = null; if (ORD.tab === 'holds') QT.holds = null; draw(); },
   'order-step': orderStep, 'order-turn': b => orderTurn(b.dataset.to), 'order-steps': orderSteps,
   'order-new': () => orderNew(), 'order-edit': () => orderForm(ORD.one), 'order-to-customers'() { close(); location.hash = 'customers'; },
   'order-paper': b => paperNew(b.dataset.type, { order: ORD.one.id, customer: ORD.one.customer }),

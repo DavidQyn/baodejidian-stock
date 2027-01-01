@@ -251,7 +251,7 @@ const head = (sub, acts) => `<section class="pf-v6-c-page__main-section" aria-la
 function footer() {
   const col = (title, body) => `<div class="pf-v6-l-grid__item pf-m-6-col pf-m-3-col-on-lg"><p class="foot-title">${title}</p>${body}</div>`, links = l => `<ul class="foot-list" role="list">${l.map(([to, t, out]) => `<li><a href="${to}"${out ? ' target="_blank" rel="noopener"' : ''}>${t}</a></li>`).join('')}</ul>`;
   const of = (title, names) => { const l = PAGES.filter(g => names.includes(g[0])).flatMap(g => g[1]).filter(p => can(p[2])); return l.length ? col(title, links(l.map(([k, t]) => ['#' + k, t]))) : ''; };
-  return `<footer class="pf-v6-c-page__main-section pf-m-secondary foot"><div class="pf-v6-c-page__main-body"><div class="pf-v6-l-grid pf-m-gutter">${of('仓库', ['仓库'])}${of('订单和客户', ['订单', '客户', '单据'])}${of('设置', ['设置'])}${col('宝德机电', `<p>来图代工，长期做新能源汽车电池包的金属外框架。</p>${links([['https://davidqyn.github.io/baodejidian-ws/', '公司官网', 1], ['https://github.com/DavidQyn/baodejidian-stock', '源代码', 1]])}<ul class="foot-list" role="list"><li><a href="#" data-act="about">关于，版本 ${esc(myVersion())}</a></li></ul>`)}</div></div></footer>`;
+  return `<footer class="pf-v6-c-page__main-section pf-m-secondary foot"><div class="pf-v6-c-page__main-body"><div class="pf-v6-l-grid pf-m-gutter">${of('仓库', ['仓库'])}${of('订单和客户', ['订单', '客户', '报价', '单据'])}${of('设置', ['设置'])}${col('宝德机电', `<p>来图代工，长期做新能源汽车电池包的金属外框架。</p>${links([['https://davidqyn.github.io/baodejidian-ws/', '公司官网', 1], ['https://github.com/DavidQyn/baodejidian-stock', '源代码', 1]])}<ul class="foot-list" role="list"><li><a href="#" data-act="about">关于，版本 ${esc(myVersion())}</a></li></ul>`)}</div></div></footer>`;
 }
 const updated = () => `${D.at.getMonth() + 1} 月 ${D.at.getDate()} 日 ${clock(D.at)} 更新`;
 const inOut = () => (can(2) ? [btn('入库', 'in', { kind: 'primary' }), btn('出库', 'out')] : []);
@@ -318,11 +318,13 @@ const nameCell = i => `${esc(i.name)}${small(esc(sub(i)))}`;
 const nameLink = (id, i) => `${link(i.name, 'item', { id })}${small(esc(sub(i)))}`;
 const nameBrief = (id, i) => `${link(i.name, 'item', { id })}${small(esc(i.code))}`; // 地方小的时候只带编码
 const amount = (n, unit) => `${digits(n)}&nbsp;${esc(unit)}`; // 数和单位不拆成两行
+// 被订单预留的，要让出库的人看到
+const heldNote = i => (i.held ? small(`订单留了 ${fmt(i.held)}，能用 ${fmt(Math.max(0, minus(i.qty, i.held)))}`) : '');
 const itemCols = () => [
   { t: '名称', sort: 'name', mod: 'pf-m-width-25', c: i => `${link(i.name, 'item', { id: i.id })}${i.spec ? small(esc(i.spec)) : ''}` },
   { t: '编码', sort: 'code', c: i => esc(i.code) },
   { t: '类别', td: 'pf-m-nowrap', c: i => esc(i.cat) },
-  { t: '数量', sort: 'qty', td: 'pf-m-nowrap', c: i => amount(i.qty, i.unit) },
+  { t: '数量', sort: 'qty', td: 'pf-m-nowrap', c: i => amount(i.qty, i.unit) + heldNote(i) },
   { t: '状态', td: 'pf-m-nowrap', c: stLabel },
   { t: '安全库存', c: i => (i.min ? digits(i.min) : '') },
   { t: '库位', sort: 'loc', c: i => esc(i.loc) },
@@ -455,7 +457,7 @@ function itemForm(i, after) {
 }
 async function itemView(i) {
   if (!i) return toast('warning', '这个物料已经删掉了');
-  const L = modal(i.name, tabset(i.name, [['info', '资料', describe([['现有', amount(i.qty, i.unit)], ['状态', stLabel(i)], ['安全库存', i.min ? amount(i.min, i.unit) : ''], ['编码', esc(i.code)], ['规格', esc(i.spec)], ['类别', esc(i.cat)], ['库位', esc(i.loc)], ['所属客户', esc(i.owner)], ['备注', esc(i.note)]], 'pf-m-2-col pf-m-3-col-on-lg')],
+  const L = modal(i.name, tabset(i.name, [['info', '资料', describe([['现有', amount(i.qty, i.unit)], ['订单预留', i.held ? amount(i.held, i.unit) : ''], ['状态', stLabel(i)], ['安全库存', i.min ? amount(i.min, i.unit) : ''], ['编码', esc(i.code)], ['规格', esc(i.spec)], ['类别', esc(i.cat)], ['库位', esc(i.loc)], ['所属客户', esc(i.owner)], ['备注', esc(i.note)]], 'pf-m-2-col pf-m-3-col-on-lg')],
     ['moves', '出入库记录', `<div data-hist>${table('出入库记录', HIST(), null)}</div>`]]),
   can(2) ? `${btn('修改', 'item-edit', { kind: 'primary', data: { id: i.id } })}${i.off ? '' : btn('入库', 'in', { data: { id: i.id } }) + btn('出库', 'out', { data: { id: i.id } })}<span data-del hidden>${btn('删除', 'item-del', { kind: 'link danger', data: { id: i.id } })}</span>${btn('关闭', 'close', { kind: 'link' })}` : btn('关闭', 'close'), { size: 'pf-m-lg' });
   try {
@@ -552,9 +554,10 @@ const STEP_BODY = [
     [field('note', '备注', { value: W.note, attrs: 'maxlength="300" autocomplete="off"' }), 'pf-m-12-col'],
   ])}</form>`,
   W => stack(toolbar('pick', { mod: 'pf-m-no-padding', find: '搜名称、编码、规格、客户', q: W.q, left: W.type === 'in' ? `<div class="pf-v6-c-toolbar__item">${btn('新增物料', 'wiz-item', { kind: 'link' })}</div>` : '', count: pickCount(W) }), `<div id="pick">${pickList(W)}</div>`),
-  W => stack(describe([['类型', esc(W.kind)], ['日期', esc(W.date)], [partyName(W), esc(W.party)], ['相关单号', esc(W.ref)], ['经手人', esc(W.person)], ['备注', esc(W.note)]], 'pf-m-2-col pf-m-3-col-on-lg'),
+  W => stack(W.type === 'out' ? heldWarn(W) : '', describe([['类型', esc(W.kind)], ['日期', esc(W.date)], [partyName(W), esc(W.party)], ['相关单号', esc(W.ref)], ['经手人', esc(W.person)], ['备注', esc(W.note)]], 'pf-m-2-col pf-m-3-col-on-lg'),
     table('核对', [{ t: '物料', c: l => nameCell(l.i) }, { t: '批次', c: l => esc(l.batch) }, { t: '现有', c: l => amount(l.i.qty, l.i.unit) }, { t: TYPES[W.type], c: l => `<strong>${amount(num(l.qty), l.i.unit)}</strong>` }, { t: TYPES[W.type] + '后', c: l => amount(W.type === 'in' ? plus(l.i.qty, num(l.qty)) : minus(l.i.qty, num(l.qty)), l.i.unit) }], wizLines(W))),
 ];
+const heldWarn = W => { const bad = wizLines(W).filter(l => l.i.held && milli(num(l.qty)) > milli(minus(l.i.qty, l.i.held))); return bad.length ? alertBox('warning', '会用到订单预留的料', `${bad.map(l => `${esc(l.i.name)}订单留了 ${fmt(l.i.held)} ${esc(l.i.unit)}`).join('，')}。给订单领料，请到那张订单的“材料”里点“领料”。`) : ''; };
 function drawWizard(L, first) {
   const W = L.W, t = TYPES[W.type], X = 'pf-v6-c-wizard', lock = W.locked ? 'disabled' : '';
   $('.' + X, L.el).innerHTML = `<div class="${X}__header"><div class="${X}__close">${iconBtn('close', 'close', '关闭')}</div><div class="${X}__title"><h1 class="${X}__title-text">${t}</h1></div></div>
@@ -574,7 +577,7 @@ const pickCount = W => `<span>已填 ${wizLines(W).length} 种</span>`;
 function pickList(W) {
   const { sel, rest } = pickRows(W), t = TYPES[W.type];
   return table('选物料', [
-    { t: '物料', c: nameCell }, { t: '现有', c: i => amount(i.qty, i.unit) },
+    { t: '物料', c: nameCell }, { t: '现有', c: i => amount(i.qty, i.unit) + (W.type === 'out' ? heldNote(i) : '') },
     { t: t + '数量', mod: 'pf-m-width-20', c: i => cellInput(`inputmode="decimal" enterkeyhint="next" data-qty="${i.id}"`, W.lines[i.id]?.qty, `${i.name} ${t}数量`) },
     { t: '批次或炉号', mod: 'pf-m-width-20', c: i => cellInput(`maxlength="60" data-batch="${i.id}"`, W.lines[i.id]?.batch, `${i.name} 批次或炉号`) },
   ], [...sel, ...rest.slice(0, PICK)], { none: empty('没有找到', W.type === 'in' ? '换个词，或者点上面的“新增物料”。' : '换个词再试。', '', { size: 'pf-m-sm', icon: 'find' }) })

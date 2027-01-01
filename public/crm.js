@@ -158,11 +158,11 @@ const crmSteps = s => {
 function crmEnquiry() {
   const e = K.one; if (e?.at !== page + '/' + subId) return crmWait();
   const st = (t, s, kind) => btn(t, 'crm-status', { kind, data: { s } }), order = crmCanOrder() && !e.customer_off ? btn('转成订单', 'crm-to-order', { kind: e.status === 'won' && !e.orders.length ? 'primary' : 'secondary' }) : '';
-  const acts = { new: [st('开始报价', 'quoting', 'primary'), st('记报价', 'quoted')], quoting: [st('记报价', 'quoted', 'primary')], quoted: [st('成交了', 'won', 'primary'), order], won: [order], lost: [st('重新报价', 'quoting')] }[e.status];
+  const make = can('money') && !e.customer_off ? btn('做报价', 'crm-quote', { kind: 'primary' }) : '', acts = { new: [make || st('开始报价', 'quoting', 'primary'), st('记报价', 'quoted')], quoting: [make, st('记报价', 'quoted', make ? 'secondary' : 'primary')], quoted: [st('成交了', 'won', 'primary'), order], won: [order], lost: [st('重新报价', 'quoting')] }[e.status];
   return crmHead(e.no, crmLabel(e.status), esc(e.title), actions([...acts, menuToggle('更多操作', 'crmenq')].filter(Boolean)))
     + (e.orders.length && e.status !== 'won' ? section(alertBox('info', '这条询价已经有订单了', `单号 ${e.orders.map(o => esc(o.no)).join('、')}。要是谈成了，可以把状态改成“已成交”。`, link('改成已成交', 'crm-status', { s: 'won' }))) : '')
     + section(stack(`<div class="pf-v6-c-card"><div class="pf-v6-c-card__body">${crmSteps(e.status)}</div></div>`, grid([
-      [card('资料', stack(describe([['客户', crmLink('customers', e.customer, e.customer_name)], ['联系人', esc(e.contact)], ['电话', crmTel(e.phone)], ['下次跟进', crmNext(e)], ['报价期限', esc(e.due)], ['报价金额', crmYuan(e.amount)], ['订单', e.orders.map(o => `<a href="#orders/${o.id}">${esc(o.no)}</a>`).join('<br>')], ['录入', `${esc(e.user)}，${stamp(e.ts)}`]]), e.detail ? describe([['详细要求', crmLines(e.detail)]], '') : '')), 'pf-m-7-col-on-xl'],
+      [card('资料', stack(describe([['客户', crmLink('customers', e.customer, e.customer_name)], ['联系人', esc(e.contact)], ['电话', crmTel(e.phone)], ['下次跟进', crmNext(e)], ['报价期限', esc(e.due)], ['报价金额', crmYuan(e.amount)], ['报价单', e.quotes.map(q => `<a href="#quotes/${q.id}">${esc(q.no)}</a> ${quoteLabel(q)}`).join('<br>')], ['订单', e.orders.map(o => `<a href="#orders/${o.id}">${esc(o.no)}</a>`).join('<br>')], ['录入', `${esc(e.user)}，${stamp(e.ts)}`]]), e.detail ? describe([['详细要求', crmLines(e.detail)]], '') : '')), 'pf-m-7-col-on-xl'],
       [card('跟进记录', crmFollows(e)), 'pf-m-5-col-on-xl'],
       card('图纸', crmDrawings(e)),
     ], 'pf-m-all-12-col')));
@@ -357,7 +357,7 @@ Object.assign(ACT, {
   'crm-enq-del': () => confirmBox(`删除 ${K.one.no}？`, '有跟进、图纸或订单的不能删，可以改成“未成交”。', '删除', async () => { await call('/api/enquiry/delete', { id: K.one.id }); K.enquiries = null; toast('success', '已删除'); location.hash = 'enquiries'; }, 'danger'),
   'crm-status': b => crmStatusForm(b.dataset.s), 'crm-follow': crmFollowForm,
   async 'crm-follow-more'() { const k = K.one, r = await call(`/api/follows?${page === 'enquiries' ? 'enquiry=' + k.id : 'customer=' + k.customer.id}&before=${k.follows.at(-1).id}`); k.follows.push(...r.rows); k.more = r.more; draw(); },
-  'crm-order': b => orderNew({ customer: Number(b.dataset.customer) }), 'crm-to-order': () => orderNew({ customer: K.one.customer, enquiry: K.one.id, title: K.one.title }),
+  'crm-quote': () => quoteNew({ customer: K.one.customer, enquiry: K.one.id, title: K.one.title }), 'crm-order': b => orderNew({ customer: Number(b.dataset.customer) }), 'crm-to-order': () => orderNew({ customer: K.one.customer, enquiry: K.one.id, title: K.one.title }),
   'crm-draw': b => crmDrawView(crmDraw(b.dataset.id)), 'crm-draw-edit': b => crmDrawForm(crmDraw(b.dataset.id)), 'crm-get': crmDownload,
   'crm-draw-del'(b) { const w = crmDraw(b.dataset.id); confirmBox(`删除 ${w.no}？`, `会连同全部 ${w.files.length} 个版本一起删掉，找不回来。`, '删除', async () => { await call('/api/drawing/delete', { id: w.id }); toast('success', '已删除'); crmLoad(); }, 'danger'); },
   'crm-up'(b) { closeIf(b); crmUpload(b.dataset.id ? crmDraw(b.dataset.id) : null); }, 'crm-file': b => $('[data-crm-file]', b.closest('.pf-v6-c-backdrop')).click(),
